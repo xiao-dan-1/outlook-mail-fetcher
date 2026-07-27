@@ -206,9 +206,9 @@ class ImapClientTests(unittest.TestCase):
         self.assertNotIn("<style", body)
 
 
-def _account() -> Account:
+def _account(email: str = "user@outlook.com") -> Account:
     return Account(
-        email="user@outlook.com",
+        email=email,
         password="password",
         client_id="client-id",
         refresh_token="refresh-token",
@@ -222,6 +222,20 @@ def _raw_message(uid: str) -> bytes:
         "Date: Sat, 04 Jul 2026 12:00:00 +0000\r\n"
         "From: sender@example.com\r\n"
         "To: user@outlook.com\r\n"
+        f"Subject: Message {uid}\r\n"
+        "\r\n"
+        f"Body {uid}"
+    ).encode("utf-8")
+
+
+def _raw_message_to(uid: str, recipient: str, *, cc: str = "") -> bytes:
+    cc_header = f"Cc: {cc}\r\n" if cc else ""
+    return (
+        f"Message-ID: <{uid}@example.com>\r\n"
+        "Date: Sat, 04 Jul 2026 12:00:00 +0000\r\n"
+        "From: sender@example.com\r\n"
+        f"To: {recipient}\r\n"
+        f"{cc_header}"
         f"Subject: Message {uid}\r\n"
         "\r\n"
         f"Body {uid}"
@@ -359,6 +373,99 @@ class InstrumentedSocket:
 
 
 class FetchMessagesInstrumentedTests(unittest.TestCase):
+    def test_alias_check_authenticates_base_mailbox(self) -> None:
+        target = "PleasantPackey4209+b@outlook.com"
+        InstrumentedIMAP.reset(count=7)
+
+        with patch(
+            "mail_receiver.imap_client.refresh_access_token",
+            return_value=SimpleNamespace(access_token="access-token"),
+        ), patch("mail_receiver.imap_client.imaplib.IMAP4_SSL", InstrumentedIMAP):
+            result = check_account(_account(target))
+
+        self.assertEqual(result.account_email, target)
+        self.assertEqual(result.message_count, 7)
+        self.assertEqual(
+            InstrumentedIMAP.instances[0].commands[0],
+            (
+                "AUTHENTICATE",
+                "XOAUTH2",
+                b"user=PleasantPackey4209@outlook.com\x01"
+                b"auth=Bearer access-token\x01\x01",
+            ),
+        )
+
+    def test_alias_fetch_authenticates_base_mailbox_and_searches_target_to_header(self) -> None:
+        target = "PleasantPackey4209+b@outlook.com"
+        InstrumentedIMAP.reset(count=0)
+        InstrumentedIMAP.messages = [("1", _raw_message_to("1", target))]
+
+        with patch(
+            "mail_receiver.imap_client.refresh_access_token",
+            return_value=SimpleNamespace(access_token="access-token"),
+        ), patch("mail_receiver.imap_client.imaplib.IMAP4_SSL", InstrumentedIMAP):
+            records = fetch_messages(_account(target), limit=1)
+
+        self.assertEqual([record.uid for record in records], ["1"])
+        self.assertEqual(
+            InstrumentedIMAP.instances[0].commands[0],
+            (
+                "AUTHENTICATE",
+                "XOAUTH2",
+                b"user=PleasantPackey4209@outlook.com\x01"
+                b"auth=Bearer access-token\x01\x01",
+            ),
+        )
+        self.assertIn(
+            (
+                "UID",
+                "SEARCH",
+                None,
+                "HEADER",
+                "TO",
+                target,
+            ),
+            InstrumentedIMAP.instances[0].commands,
+        )
+
+    def test_alias_fetch_scans_older_candidates_until_filtered_limit_is_full(self) -> None:
+        target = "PleasantPackey4209+b@outlook.com"
+        InstrumentedIMAP.reset(count=0)
+        InstrumentedIMAP.messages = [
+            ("1", _raw_message_to("1", target)),
+            ("2", _raw_message_to("2", f"Alias <{target.upper()}>")),
+        ] + [
+            (
+                str(uid),
+                _raw_message_to(
+                    str(uid),
+                    "PleasantPackey4209+b-extra@outlook.com",
+                    cc=target,
+                ),
+            )
+            for uid in range(3, 23)
+        ]
+
+        with patch(
+            "mail_receiver.imap_client.refresh_access_token",
+            return_value=SimpleNamespace(access_token="access-token"),
+        ), patch("mail_receiver.imap_client.imaplib.IMAP4_SSL", InstrumentedIMAP):
+            records = fetch_messages(_account(target), limit=2)
+
+        client = InstrumentedIMAP.instances[0]
+        self.assertEqual([record.uid for record in records], ["1", "2"])
+        fetch_commands = [
+            command
+            for command in client.commands
+            if command[:2] == ("UID", "FETCH")
+        ]
+        self.assertEqual(len(fetch_commands), 2)
+        self.assertEqual(fetch_commands[0][2], "21,22")
+        self.assertEqual(
+            fetch_commands[1][2],
+            ",".join(str(uid) for uid in range(1, 21)),
+        )
+
     def test_fetch_messages_selects_ascii_mailbox_as_quoted_bytes(self) -> None:
         InstrumentedIMAP.reset(count=0)
 
@@ -591,7 +698,10 @@ class FetchMessagesInstrumentedTests(unittest.TestCase):
 
         client = InstrumentedIMAP.instances[0]
         self.assertEqual([record.uid for record in records], ["20", "42"])
-        self.assertIn(("UID", "SEARCH", None, "ALL"), client.commands)
+        self.assertIn(
+            ("UID", "SEARCH", None, "HEADER", "TO", "user@outlook.com"),
+            client.commands,
+        )
         self.assertIn(("UID", "FETCH", "20,42", "(UID BODY.PEEK[])"), client.commands)
         self.assertEqual(sum(1 for command in client.commands if command[:2] == ("UID", "FETCH")), 1)
         self.assertEqual(sum(1 for command in client.commands if command[0] == "FETCH"), 0)
@@ -613,9 +723,10 @@ class FetchMessagesInstrumentedTests(unittest.TestCase):
             records = fetch_messages(_account(), limit=2)
 
         client = InstrumentedIMAP.instances[0]
-        self.assertEqual([record.uid for record in records], ["40"])
+        self.assertEqual([record.uid for record in records], ["20", "40"])
         self.assertIn(("UID", "FETCH", "30,40", "(UID BODY.PEEK[])"), client.commands)
-        self.assertEqual(sum(1 for command in client.commands if command[:2] == ("UID", "FETCH")), 1)
+        self.assertIn(("UID", "FETCH", "10,20", "(UID BODY.PEEK[])"), client.commands)
+        self.assertEqual(sum(1 for command in client.commands if command[:2] == ("UID", "FETCH")), 2)
         self.assertEqual(sum(1 for command in client.commands if command[0] == "FETCH"), 0)
 
     def test_fetch_messages_attaches_uidvalidity_from_imaplib_response(self) -> None:
@@ -636,6 +747,7 @@ class FetchMessagesInstrumentedTests(unittest.TestCase):
                 InstrumentedIMAP.reset(count=2)
                 fallback_charset_message = (
                     b"Message-ID: <1@example.com>\r\n"
+                    b"To: user@outlook.com\r\n"
                     + f"Content-Type: text/plain; charset={charset}\r\n".encode("ascii")
                     + b"Content-Transfer-Encoding: 8bit\r\n"
                     b"\r\n"
@@ -770,7 +882,10 @@ class FetchMessagesInstrumentedTests(unittest.TestCase):
         self.assertEqual([record.uid for record in records], ["999", "1000"])
         self.assertTrue(all(record.raw_message_complete for record in records))
         self.assertIn(("SELECT", b'"INBOX"', True), client.commands)
-        self.assertIn(("UID", "SEARCH", None, "ALL"), client.commands)
+        self.assertIn(
+            ("UID", "SEARCH", None, "HEADER", "TO", "user@outlook.com"),
+            client.commands,
+        )
         self.assertIn(("UID", "FETCH", "999,1000", "(UID BODY.PEEK[])"), client.commands)
         self.assertEqual(sum(1 for command in client.commands if command[:2] == ("UID", "SEARCH")), 1)
         self.assertEqual(sum(1 for command in client.commands if command[:2] == ("UID", "FETCH")), 1)
@@ -872,7 +987,7 @@ class FetchMessagesInstrumentedTests(unittest.TestCase):
         self.assertEqual(client.commands, [
             ("AUTHENTICATE", "XOAUTH2", b"user=user@outlook.com\x01auth=Bearer access-token\x01\x01"),
             ("SELECT", b'"INBOX"', True),
-            ("UID", "SEARCH", None, "ALL"),
+            ("UID", "SEARCH", None, "HEADER", "TO", "user@outlook.com"),
         ])
 
     def test_fetch_messages_limit_larger_than_mailbox_uses_one_batch_fetch(self) -> None:

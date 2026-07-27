@@ -3,6 +3,8 @@ from __future__ import annotations
 import base64
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from email import policy
+from email.parser import BytesHeaderParser
 import imaplib
 import logging
 import re
@@ -19,6 +21,7 @@ from .message_parsing import (
     MessageParser,
     email_record_from_message,
     extract_body_text,
+    message_has_to_recipient,
 )
 from .oauth import DEFAULT_SCOPE, TOKEN_ENDPOINT, refresh_access_token
 
@@ -32,6 +35,7 @@ FETCH_UID_RE = re.compile(rb"\bUID\s+([0-9]+)\b")
 FETCH_RESPONSE_START_RE = re.compile(rb"^\s*[0-9]+\s+\(")
 RFC822_SIZE_RE = re.compile(rb"\bRFC822\.SIZE\s+([0-9]+)(?=\s|\))", re.IGNORECASE)
 UIDVALIDITY_RE = re.compile(rb"\bUIDVALIDITY\s+([0-9]+)\b", re.IGNORECASE)
+MIN_RETRY_CANDIDATE_BATCH_SIZE = 20
 T = TypeVar("T")
 
 
@@ -89,7 +93,7 @@ def check_account(
         scope=scope,
         timeout=token_timeout,
     )
-    auth_string = build_xoauth2_string(account.email, token.access_token)
+    auth_string = build_xoauth2_string(account.login_email, token.access_token)
 
     with _connect_imap(host, port, timeout=imap_timeout) as client:
         if debug:
@@ -149,7 +153,7 @@ def fetch_messages(
             timeout=options.token_timeout,
         ),
     )
-    auth_string = build_xoauth2_string(account.email, token.access_token)
+    auth_string = build_xoauth2_string(account.login_email, token.access_token)
 
     LOGGER.debug("connecting to %s:%s for %s", options.host, options.port, account.email)
     imap_client = _timed_stage(
@@ -170,33 +174,15 @@ def fetch_messages(
             "select",
             lambda: _select_mailbox_info(client, options.mailbox),
         )
-        payloads = _timed_stage(
-            options.diagnostics,
-            "fetch",
-            lambda: _fetch_recent_message_payloads_by_uid(
-                client,
-                limit=options.limit,
-                message_parts=_message_fetch_parts(options.max_bytes),
-            ),
-        )
-        if not payloads:
-            _record_empty_fetch_diagnostics(options.diagnostics)
-            return []
-        if options.diagnostics is not None:
-            options.diagnostics.raw_bytes = sum(
-                len(raw_message) for _uid, raw_message, _raw_message_complete in payloads
-            )
-            options.diagnostics.message_count = len(payloads)
-        return _timed_stage(
-            options.diagnostics,
-            "parse",
-            lambda: _records_from_message_payloads(
-                payloads,
-                account_email=account.email,
-                mailbox=options.mailbox,
-                uidvalidity=selection.uidvalidity,
-                message_parser=parser,
-            ),
+        return _fetch_recent_matching_records_by_uid(
+            client,
+            account_email=account.email,
+            mailbox=options.mailbox,
+            uidvalidity=selection.uidvalidity,
+            limit=options.limit,
+            message_parts=_message_fetch_parts(options.max_bytes),
+            message_parser=parser,
+            diagnostics=options.diagnostics,
         )
 
 
@@ -294,27 +280,86 @@ def _parse_uidvalidity_response(data: Iterable[object], *, allow_bare_digits: bo
     return None
 
 
-def _fetch_recent_message_payloads_by_uid(
+def _fetch_recent_matching_records_by_uid(
     client: imaplib.IMAP4_SSL,
     *,
+    account_email: str,
+    mailbox: str,
+    uidvalidity: str,
     limit: int,
-    message_parts: str = FETCH_MESSAGE_PARTS,
-) -> list[tuple[str, bytes, bool]]:
-    uids = _search_message_uids(client)
-    recent_uids = uids[-limit:]
-    if not recent_uids:
-        return []
-    return _fetch_message_payloads_by_uid(
-        client,
-        uid_set=",".join(recent_uids),
-        message_parts=message_parts,
+    message_parts: str,
+    message_parser: MessageParser,
+    diagnostics: FetchDiagnostics | None,
+) -> list[EmailRecord]:
+    candidate_uids = _timed_stage(
+        diagnostics,
+        "fetch",
+        lambda: _search_message_uids(client, recipient=account_email),
     )
+    newest_matches: list[EmailRecord] = []
+    batch_end = len(candidate_uids)
+    first_batch = True
+
+    while batch_end > 0 and len(newest_matches) < limit:
+        batch_size = (
+            limit
+            if first_batch
+            else max(limit, MIN_RETRY_CANDIDATE_BATCH_SIZE)
+        )
+        batch_start = max(0, batch_end - batch_size)
+        uid_set = ",".join(candidate_uids[batch_start:batch_end])
+        payloads = _timed_stage(
+            diagnostics,
+            "fetch",
+            lambda uid_set=uid_set: _fetch_message_payloads_by_uid(
+                client,
+                uid_set=uid_set,
+                message_parts=message_parts,
+            ),
+        )
+        if diagnostics is not None:
+            diagnostics.raw_bytes += sum(
+                len(raw_message)
+                for _uid, raw_message, _raw_message_complete in payloads
+            )
+            diagnostics.message_count += len(payloads)
+        batch_matches = _timed_stage(
+            diagnostics,
+            "parse",
+            lambda: _records_from_matching_payloads(
+                payloads,
+                target_recipient=account_email,
+                account_email=account_email,
+                mailbox=mailbox,
+                uidvalidity=uidvalidity,
+                message_parser=message_parser,
+            ),
+        )
+        for record in sorted(
+            batch_matches,
+            key=lambda item: int(item.uid),
+            reverse=True,
+        ):
+            newest_matches.append(record)
+            if len(newest_matches) == limit:
+                break
+        batch_end = batch_start
+        first_batch = False
+
+    if diagnostics is not None:
+        diagnostics.timings.setdefault("fetch_ms", 0)
+        diagnostics.timings.setdefault("parse_ms", 0)
+    return list(reversed(newest_matches))
 
 
-def _search_message_uids(client: imaplib.IMAP4_SSL) -> list[str]:
+def _search_message_uids(
+    client: imaplib.IMAP4_SSL,
+    *,
+    recipient: str,
+) -> list[str]:
     status, data = _imap_operation(
         "search message UIDs",
-        lambda: client.uid("SEARCH", None, "ALL"),
+        lambda: client.uid("SEARCH", None, "HEADER", "TO", recipient),
     )
     if status != "OK":
         raise ImapReceiveError(f"failed to search message UIDs: {status}")
@@ -372,6 +417,31 @@ def _records_from_message_payloads(
     return records
 
 
+def _records_from_matching_payloads(
+    payloads: Iterable[tuple[str, bytes, bool]],
+    *,
+    target_recipient: str,
+    account_email: str,
+    mailbox: str,
+    uidvalidity: str,
+    message_parser: MessageParser,
+) -> list[EmailRecord]:
+    matching_payloads = []
+    for uid, raw_message, raw_message_complete in payloads:
+        headers = BytesHeaderParser(policy=policy.default).parsebytes(raw_message)
+        if message_has_to_recipient(headers, target_recipient):
+            matching_payloads.append(
+                (uid, raw_message, raw_message_complete)
+            )
+    return _records_from_message_payloads(
+        matching_payloads,
+        account_email=account_email,
+        mailbox=mailbox,
+        uidvalidity=uidvalidity,
+        message_parser=message_parser,
+    )
+
+
 def _elapsed_ms_since(started_at: float) -> int:
     return max(0, round((perf_counter() - started_at) * 1000))
 
@@ -386,16 +456,10 @@ def _timed_stage(
         return operation()
     finally:
         if diagnostics is not None:
-            diagnostics.timings[f"{stage}_ms"] = _elapsed_ms_since(started_at)
-
-
-def _record_empty_fetch_diagnostics(diagnostics: FetchDiagnostics | None) -> None:
-    if diagnostics is None:
-        return
-    diagnostics.raw_bytes = 0
-    diagnostics.message_count = 0
-    diagnostics.timings.setdefault("fetch_ms", 0)
-    diagnostics.timings.setdefault("parse_ms", 0)
+            key = f"{stage}_ms"
+            diagnostics.timings[key] = (
+                diagnostics.timings.get(key, 0) + _elapsed_ms_since(started_at)
+            )
 
 
 def _message_fetch_parts(max_bytes: int | None) -> str:
