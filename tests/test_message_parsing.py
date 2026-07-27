@@ -7,10 +7,49 @@ from mail_receiver.message_parsing import (
     MessageContext,
     email_record_from_message,
     extract_body_text,
+    message_has_to_recipient,
 )
 
 
 class MessageParsingTests(unittest.TestCase):
+    def test_to_recipient_matching_uses_exact_case_insensitive_addresses(self) -> None:
+        raw = (
+            b'To: Example User <other@example.com>, '
+            b'Alias <PLEASANTPACKEY4209+B@OUTLOOK.COM>\r\n'
+            b'Cc: PleasantPackey4209+c@outlook.com\r\n'
+            b'\r\nBody'
+        )
+        message = BytesParser(policy=policy.default).parsebytes(raw)
+
+        self.assertTrue(
+            message_has_to_recipient(
+                message,
+                "pleasantpackey4209+b@outlook.com",
+            )
+        )
+        self.assertFalse(
+            message_has_to_recipient(
+                message,
+                "pleasantpackey4209+c@outlook.com",
+            )
+        )
+
+    def test_to_recipient_matching_rejects_substrings_and_cc_only_addresses(self) -> None:
+        raw = (
+            b'To: PleasantPackey4209+b-extra@outlook.com\r\n'
+            b'Cc: PleasantPackey4209+b@outlook.com\r\n'
+            b'Bcc: PleasantPackey4209+b@outlook.com\r\n'
+            b'\r\nBody'
+        )
+        message = BytesParser(policy=policy.default).parsebytes(raw)
+
+        self.assertFalse(
+            message_has_to_recipient(
+                message,
+                "PleasantPackey4209+b@outlook.com",
+            )
+        )
+
     def test_default_parser_builds_email_record_from_raw_bytes(self) -> None:
         raw = (
             b"Message-ID: <abc@example>\r\n"

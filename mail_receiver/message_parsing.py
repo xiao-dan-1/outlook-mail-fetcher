@@ -5,7 +5,7 @@ from datetime import timezone
 from email import policy
 from email.message import Message
 from email.parser import BytesParser
-from email.utils import parsedate_to_datetime
+from email.utils import getaddresses, parsedate_to_datetime
 from html.parser import HTMLParser
 import re
 from typing import Iterable, Protocol
@@ -86,6 +86,17 @@ def email_record_from_message(
         body_preview=body_preview,
         raw_message=raw_message,
         raw_message_complete=raw_message_complete,
+    )
+
+
+def message_has_to_recipient(message: Message, recipient: str) -> bool:
+    target = recipient.strip().casefold()
+    if not target:
+        return False
+    header_values = [str(value) for value in message.get_all("to", [])]
+    return any(
+        address.strip().casefold() == target
+        for _display_name, address in getaddresses(header_values)
     )
 
 
@@ -252,4 +263,5 @@ __all__ = [
     "MessageParser",
     "email_record_from_message",
     "extract_body_text",
+    "message_has_to_recipient",
 ]
