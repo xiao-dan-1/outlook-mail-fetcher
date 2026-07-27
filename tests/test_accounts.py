@@ -10,6 +10,42 @@ from mail_receiver.accounts import (
 
 
 class AccountParsingTests(unittest.TestCase):
+    def test_parse_mailto_tagged_address_preserves_target_and_derives_login(self) -> None:
+        account = parse_accounts(
+            [
+                "MAILTO:PleasantPackey4209+b@outlook.com"
+                "----secret----client-id----refresh-token"
+            ]
+        )[0]
+
+        self.assertEqual(account.email, "PleasantPackey4209+b@outlook.com")
+        self.assertEqual(account.login_email, "PleasantPackey4209@outlook.com")
+
+    def test_plain_address_uses_same_target_and_login_email(self) -> None:
+        account = parse_accounts(
+            ["user@outlook.com----secret----client-id----refresh-token"]
+        )[0]
+
+        self.assertEqual(account.email, "user@outlook.com")
+        self.assertEqual(account.login_email, "user@outlook.com")
+
+    def test_filter_accepts_mailto_prefix_for_selected_target(self) -> None:
+        account = Account(
+            "PleasantPackey4209+b@outlook.com",
+            "password",
+            "client-id",
+            "refresh-token",
+            1,
+        )
+
+        self.assertEqual(
+            filter_accounts_by_email(
+                [account],
+                "mailto:pleasantpackey4209+B@OUTLOOK.COM",
+            ),
+            [account],
+        )
+
     def test_filter_accounts_by_email_is_case_insensitive_and_preserves_order(self) -> None:
         accounts = [
             Account("other@outlook.com", "p1", "c1", "r1", 1),

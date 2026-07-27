@@ -8,6 +8,7 @@ from typing import Iterable
 
 ACCOUNT_SEPARATOR = "----"
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+MAILTO_PREFIX_RE = re.compile(r"^mailto:", re.IGNORECASE)
 
 
 class AccountFormatError(ValueError):
@@ -21,6 +22,14 @@ class Account:
     client_id: str
     refresh_token: str
     source_line: int
+
+    @property
+    def login_email(self) -> str:
+        local_part, separator, domain = self.email.rpartition("@")
+        if not separator:
+            return self.email
+        base_local_part = local_part.split("+", 1)[0]
+        return f"{base_local_part}@{domain}"
 
     @property
     def masked_password(self) -> str:
@@ -39,6 +48,10 @@ def mask_secret(value: str, keep_start: int = 2, keep_end: int = 2) -> str:
     return f"{value[:keep_start]}{'*' * 8}{value[-keep_end:]}"
 
 
+def normalize_account_email(value: str) -> str:
+    return MAILTO_PREFIX_RE.sub("", value.strip(), count=1).strip()
+
+
 def parse_account_line(line: str, line_number: int) -> Account:
     raw = line.strip()
     if not raw:
@@ -50,7 +63,10 @@ def parse_account_line(line: str, line_number: int) -> Account:
             f"line {line_number}: expected 4 fields separated by {ACCOUNT_SEPARATOR!r}, got {len(parts)}"
         )
 
-    email, password, client_id, refresh_token = [part.strip() for part in parts]
+    raw_email, password, client_id, refresh_token = [
+        part.strip() for part in parts
+    ]
+    email = normalize_account_email(raw_email)
     if not EMAIL_RE.match(email):
         raise AccountFormatError(f"line {line_number}: invalid email address {email!r}")
     if not password:
@@ -90,11 +106,11 @@ def filter_accounts_by_email(
     accounts: Iterable[Account],
     selected_email: str,
 ) -> list[Account]:
-    normalized_email = selected_email.lower()
+    normalized_email = normalize_account_email(selected_email).casefold()
     return [
         account
         for account in accounts
-        if account.email.lower() == normalized_email
+        if account.email.casefold() == normalized_email
     ]
 
 
