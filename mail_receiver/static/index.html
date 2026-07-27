@@ -135,7 +135,7 @@
             <details class="advanced-settings">
               <summary>
                 <span>高级设置</span>
-                <small>范围 · 邮箱目录 · 数量 · 原文</small>
+                <small>范围 · 邮箱目录 · 数量 · 过滤 · 原文</small>
               </summary>
               <div class="advanced-settings-body">
                 <div class="scope-toggle-group" role="group" aria-label="拉取范围">
@@ -156,7 +156,14 @@
                     <input id="limitInput" type="number" min="0" max="100" value="1" />
                   </label>
                 </div>
-                <label class="raw-fetch-toggle" title="下载每封完整 RFC822 原文，可能明显变慢。" aria-label="下载每封完整 RFC822 原文，可能明显变慢。">
+                <label class="advanced-toggle" title="只返回 To 中精确匹配目标地址的邮件。" aria-label="按收件人过滤，只返回 To 中精确匹配目标地址的邮件。">
+                  <input id="filterRecipientToggle" type="checkbox" checked />
+                  <span>
+                    <strong>按收件人过滤</strong>
+                    <small>精确匹配 To</small>
+                  </span>
+                </label>
+                <label class="advanced-toggle" title="下载每封完整 RFC822 原文，可能明显变慢。" aria-label="下载每封完整 RFC822 原文，可能明显变慢。">
                   <input id="rawFetchToggle" type="checkbox" />
                   <span>
                     <strong>完整原文</strong>

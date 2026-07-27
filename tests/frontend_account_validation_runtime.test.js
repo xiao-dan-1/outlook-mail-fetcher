@@ -188,6 +188,7 @@ globalThis.__accountValidationRuntimeTest = {
   elementFor('accountTextInput').value = accountText;
   elementFor('mailboxInput').value = 'INBOX';
   elementFor('limitInput').value = '20';
+  elementFor('filterRecipientToggle').checked = true;
   runtime.state.accounts = accounts.slice();
   runtime.state.parsedText = parsedText;
   runtime.state.failedRows = failedRows.slice();
@@ -399,5 +400,18 @@ test('valid account input still parses and fetches normally', async () => {
   harness.requests.length = 0;
   await harness.runtime.fetchMail();
   assert.deepEqual(harness.requests.map((request) => request.url), ['/api/fetch']);
+  assert.equal(
+    JSON.parse(harness.requests[0].options.body).filter_recipient,
+    true,
+  );
+
+  harness.requests.length = 0;
+  harness.elementFor('filterRecipientToggle').checked = false;
+  await harness.runtime.fetchMail();
+  assert.deepEqual(harness.requests.map((request) => request.url), ['/api/fetch']);
+  assert.equal(
+    JSON.parse(harness.requests[0].options.body).filter_recipient,
+    false,
+  );
   assert.equal(harness.runtime.state.busy, false);
 });

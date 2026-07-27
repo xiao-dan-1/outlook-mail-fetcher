@@ -1185,7 +1185,7 @@ class StaticUiTests(unittest.TestCase):
 
         self.assertIn("<summary>", advanced_body)
         self.assertIn("<span>高级设置</span>", advanced_body)
-        self.assertIn("<small>范围 · 邮箱目录 · 数量 · 原文</small>", advanced_body)
+        self.assertIn("<small>范围 · 邮箱目录 · 数量 · 过滤 · 原文</small>", advanced_body)
         self.assertNotIn('<details class="advanced-settings" open', operation)
 
         self.assertNotIn('class="scope-toggle-group"', primary_path)
@@ -1198,14 +1198,21 @@ class StaticUiTests(unittest.TestCase):
         self.assertIn('id="currentCodeSummary"', primary_path)
         self.assertIn("验证码摘要", primary_path)
         self.assertNotIn("复制当前验证码", primary_path)
-        for low_frequency_id in ["mailboxInput", "limitInput", "rawFetchToggle", "selectedScopeBtn", "allScopeBtn"]:
+        for low_frequency_id in [
+            "mailboxInput",
+            "limitInput",
+            "filterRecipientToggle",
+            "rawFetchToggle",
+            "selectedScopeBtn",
+            "allScopeBtn",
+        ]:
             self.assertNotIn(f'id="{low_frequency_id}"', primary_path)
             self.assertIn(f'id="{low_frequency_id}"', advanced_body)
 
         self.assertIn(".advanced-settings", base_css)
         self.assertIn(".advanced-settings > summary", base_css)
         self.assertIn(".advanced-settings .operation-grid", base_css)
-        self.assertIn(".advanced-settings .raw-fetch-toggle", base_css)
+        self.assertIn(".advanced-settings .advanced-toggle", base_css)
         self.assertIn(".advanced-settings", mobile_block)
         self.assertIn("min-height: 28px", mobile_block)
 
@@ -3196,8 +3203,27 @@ class StaticUiTests(unittest.TestCase):
         self.assertIn("if (el.rawFetchToggle?.checked)", js)
         self.assertIn("payload.include_raw = true", js)
         self.assertIn("rawFetchToggle.addEventListener", js)
-        self.assertIn(".raw-fetch-toggle", css)
-        self.assertIn(".raw-fetch-toggle input", css)
+        self.assertIn(".advanced-toggle", css)
+        self.assertIn(".advanced-toggle input", css)
+
+    def test_operation_console_can_toggle_recipient_filtering(self) -> None:
+        html = STATIC_HTML.read_text(encoding="utf-8")
+        js = STATIC_JS.read_text(encoding="utf-8")
+        css = STATIC_CSS.read_text(encoding="utf-8")
+
+        self.assertRegex(html, r'id="filterRecipientToggle"[^>]*\bchecked\b')
+        self.assertIn("按收件人过滤", html)
+        self.assertIn("精确匹配 To", html)
+        self.assertIn(
+            'filterRecipientToggle: document.getElementById("filterRecipientToggle")',
+            js,
+        )
+        self.assertIn(
+            "filter_recipient: Boolean(el.filterRecipientToggle?.checked)",
+            js,
+        )
+        self.assertIn(".advanced-toggle", css)
+        self.assertIn(".advanced-toggle input", css)
 
     def test_operation_console_uses_minimal_modern_visual_treatment(self) -> None:
         css = STATIC_CSS.read_text(encoding="utf-8")
@@ -3208,7 +3234,7 @@ class StaticUiTests(unittest.TestCase):
         input_rule = css_rule(base_css, ".operation-panel input:not([type=\"checkbox\"])")
         segmented_group = css_rule(base_css, ".scope-toggle-group")
         segmented_active = css_rule(base_css, ".scope-toggle.is-active")
-        raw_toggle = css_rule(base_css, ".raw-fetch-toggle")
+        raw_toggle = css_rule(base_css, ".advanced-toggle")
         note = css_rule(base_css, ".operation-note")
         primary_button = css_rule(base_css, ".button.primary")
 
@@ -3251,7 +3277,7 @@ class StaticUiTests(unittest.TestCase):
         segmented_group = css_rule(base_css, ".scope-toggle-group")
         segmented_toggle = css_rule(base_css, ".scope-toggle")
         segmented_active = css_rule(base_css, ".scope-toggle.is-active")
-        raw_toggle = css_rule(base_css, ".raw-fetch-toggle")
+        raw_toggle = css_rule(base_css, ".advanced-toggle")
         note = css_rule(base_css, ".operation-note")
         panel_button = css_rule(base_css, ".operation-panel .button")
         panel_primary = css_rule(base_css, ".operation-panel .button.primary")
@@ -3277,18 +3303,18 @@ class StaticUiTests(unittest.TestCase):
         css = STATIC_CSS.read_text(encoding="utf-8")
         base_css = css[: css.index("@media")]
 
-        raw_toggle = css_rule(base_css, ".raw-fetch-toggle")
-        checkbox = css_rule(base_css, ".raw-fetch-toggle input")
-        checked = css_rule(base_css, '.raw-fetch-toggle input[type="checkbox"]:checked')
-        focus = css_rule(base_css, ".raw-fetch-toggle input:focus-visible")
-        raw_text = css_rule(base_css, ".raw-fetch-toggle span")
-        raw_strong = css_rule(base_css, ".raw-fetch-toggle strong")
-        raw_small = css_rule(base_css, ".raw-fetch-toggle small")
+        raw_toggle = css_rule(base_css, ".advanced-toggle")
+        checkbox = css_rule(base_css, ".advanced-toggle input")
+        checked = css_rule(base_css, '.advanced-toggle input[type="checkbox"]:checked')
+        focus = css_rule(base_css, ".advanced-toggle input:focus-visible")
+        raw_text = css_rule(base_css, ".advanced-toggle span")
+        raw_strong = css_rule(base_css, ".advanced-toggle strong")
+        raw_small = css_rule(base_css, ".advanced-toggle small")
         note = css_rule(base_css, ".operation-note")
         note_label = css_rule(base_css, ".operation-note > span")
         note_marker = css_rule(base_css, ".operation-note > span::before")
         note_value = css_rule(base_css, ".operation-note strong")
-        dark_checked = css_rule(base_css, '[data-theme="dark"] .raw-fetch-toggle input[type="checkbox"]:checked')
+        dark_checked = css_rule(base_css, '[data-theme="dark"] .advanced-toggle input[type="checkbox"]:checked')
 
         self.assertIn("gap: 6px", raw_toggle)
         self.assertIn("min-height: 19px", raw_toggle)
@@ -3396,9 +3422,9 @@ class StaticUiTests(unittest.TestCase):
 
         self.assertNotIn(".operation-panel input {\n", base_css)
         text_input_rule = css_rule(base_css, ".operation-panel input:not([type=\"checkbox\"])")
-        checkbox_rule = css_rule(base_css, ".raw-fetch-toggle input")
-        raw_text_rule = css_rule(base_css, ".raw-fetch-toggle span")
-        raw_small_rule = css_rule(base_css, ".raw-fetch-toggle small")
+        checkbox_rule = css_rule(base_css, ".advanced-toggle input")
+        raw_text_rule = css_rule(base_css, ".advanced-toggle span")
+        raw_small_rule = css_rule(base_css, ".advanced-toggle small")
 
         self.assertIn("min-height: 32px", text_input_rule)
         self.assertIn("border-radius: 8px", text_input_rule)

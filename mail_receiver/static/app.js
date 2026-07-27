@@ -87,6 +87,7 @@ const el = {
   inputQuality: document.getElementById("inputQuality"),
   mailboxInput: document.getElementById("mailboxInput"),
   limitInput: document.getElementById("limitInput"),
+  filterRecipientToggle: document.getElementById("filterRecipientToggle"),
   rawFetchToggle: document.getElementById("rawFetchToggle"),
   selectedScopeBtn: document.getElementById("selectedScopeBtn"),
   allScopeBtn: document.getElementById("allScopeBtn"),
@@ -764,6 +765,12 @@ function setBusy(busy, text = "") {
     button.setAttribute("aria-busy", String(busy));
     button.classList.toggle("is-busy", busy);
   }
+  for (const input of [
+    el.filterRecipientToggle,
+    el.rawFetchToggle,
+  ].filter(Boolean)) {
+    input.disabled = busy;
+  }
   syncActionAvailability();
   if (text) {
     setStatus(text, "busy");
@@ -914,6 +921,7 @@ function actionPayload(accountEmail = selectedFetchAccountEmail()) {
     ...payloadBase(),
     mailbox: el.mailboxInput.value.trim() || "INBOX",
     limit: normalizeLimit(el.limitInput.value),
+    filter_recipient: Boolean(el.filterRecipientToggle?.checked),
   };
   if (el.rawFetchToggle?.checked) {
     payload.include_raw = true;
@@ -2094,6 +2102,9 @@ el.limitInput.addEventListener("change", () => {
 });
 if (el.rawFetchToggle) {
   el.rawFetchToggle.addEventListener("change", syncFetchScopeControls);
+}
+if (el.filterRecipientToggle) {
+  el.filterRecipientToggle.addEventListener("change", syncFetchScopeControls);
 }
 el.selectedScopeBtn?.addEventListener("click", () => setFetchScope("selected"));
 el.allScopeBtn?.addEventListener("click", () => setFetchScope("all"));

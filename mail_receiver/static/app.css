@@ -1842,7 +1842,7 @@ button.button.log-drawer-tab {
 }
 
 .advanced-settings .operation-grid,
-.advanced-settings .raw-fetch-toggle {
+.advanced-settings .advanced-toggle {
   margin-top: 0;
 }
 
@@ -1900,7 +1900,7 @@ button.button.log-drawer-tab {
   outline: 0;
 }
 
-.raw-fetch-toggle {
+.advanced-toggle {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
@@ -1915,12 +1915,12 @@ button.button.log-drawer-tab {
   transition: color 180ms var(--ease-standard);
 }
 
-.operation-panel .raw-fetch-toggle {
+.operation-panel .advanced-toggle {
   align-items: center;
   margin-top: -2px;
 }
 
-.raw-fetch-toggle input {
+.advanced-toggle input {
   width: 12px;
   height: 12px;
   min-height: 12px;
@@ -1938,11 +1938,11 @@ button.button.log-drawer-tab {
   transition: border-color 160ms var(--ease-standard), background 160ms var(--ease-standard), box-shadow 160ms var(--ease-standard);
 }
 
-.raw-fetch-toggle:hover input:not(:disabled) {
+.advanced-toggle:hover input:not(:disabled) {
   border-color: color-mix(in srgb, var(--text) 28%, var(--line-strong));
 }
 
-.raw-fetch-toggle input[type="checkbox"]:checked {
+.advanced-toggle input[type="checkbox"]:checked {
   border-color: color-mix(in srgb, var(--text-strong) 70%, var(--line-strong));
   background-color: color-mix(in srgb, var(--text-strong) 82%, transparent);
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 14 14' fill='none'%3E%3Cpath d='M3.2 7.1 5.7 9.5 10.8 4.4' stroke='white' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
@@ -1952,21 +1952,21 @@ button.button.log-drawer-tab {
   box-shadow: none;
 }
 
-.raw-fetch-toggle input:focus-visible {
+.advanced-toggle input:focus-visible {
   outline: 0;
   border-color: color-mix(in srgb, var(--text) 34%, var(--line-strong));
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--text) 7%, transparent);
 }
 
-.raw-fetch-toggle:has(input:checked) strong {
+.advanced-toggle:has(input:checked) strong {
   color: color-mix(in srgb, var(--text-strong) 84%, var(--text));
 }
 
-.raw-fetch-toggle:has(input:checked) small {
+.advanced-toggle:has(input:checked) small {
   color: color-mix(in srgb, var(--muted) 86%, transparent);
 }
 
-.raw-fetch-toggle span {
+.advanced-toggle span {
   display: flex;
   align-items: baseline;
   min-width: 0;
@@ -1975,13 +1975,13 @@ button.button.log-drawer-tab {
   white-space: nowrap;
 }
 
-.raw-fetch-toggle strong {
+.advanced-toggle strong {
   color: color-mix(in srgb, var(--text) 54%, var(--muted));
   font-size: 11.25px;
   font-weight: 600;
 }
 
-.raw-fetch-toggle small {
+.advanced-toggle small {
   min-width: 0;
   color: color-mix(in srgb, var(--muted) 72%, transparent);
   font-size: 10.25px;
@@ -2133,7 +2133,7 @@ button.button.log-drawer-tab {
 }
 
 [data-theme="dark"] .operation-panel .field-label > span,
-[data-theme="dark"] .raw-fetch-toggle,
+[data-theme="dark"] .advanced-toggle,
 [data-theme="dark"] .operation-note,
 [data-theme="dark"] .operation-note > span {
   color: #8b98ab;
@@ -2181,16 +2181,16 @@ button.button.log-drawer-tab {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
 
-[data-theme="dark"] .raw-fetch-toggle input {
+[data-theme="dark"] .advanced-toggle input {
   border-color: rgba(148, 163, 184, 0.30);
   background: transparent;
 }
 
-[data-theme="dark"] .raw-fetch-toggle:hover input:not(:disabled) {
+[data-theme="dark"] .advanced-toggle:hover input:not(:disabled) {
   border-color: rgba(203, 213, 225, 0.42);
 }
 
-[data-theme="dark"] .raw-fetch-toggle input[type="checkbox"]:checked {
+[data-theme="dark"] .advanced-toggle input[type="checkbox"]:checked {
   border-color: color-mix(in srgb, var(--text-strong) 68%, var(--line-strong));
   background-color: color-mix(in srgb, var(--text-strong) 84%, transparent);
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 14 14' fill='none'%3E%3Cpath d='M3.2 7.1 5.7 9.5 10.8 4.4' stroke='%23020617' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
@@ -2200,12 +2200,12 @@ button.button.log-drawer-tab {
   box-shadow: none;
 }
 
-[data-theme="dark"] .raw-fetch-toggle input:focus-visible {
+[data-theme="dark"] .advanced-toggle input:focus-visible {
   border-color: rgba(216, 224, 236, 0.62);
   box-shadow: 0 0 0 2px rgba(216, 224, 236, 0.08);
 }
 
-[data-theme="dark"] .raw-fetch-toggle strong {
+[data-theme="dark"] .advanced-toggle strong {
   color: #aab7c8;
 }
 
@@ -2213,15 +2213,15 @@ button.button.log-drawer-tab {
   color: #d8e0ec;
 }
 
-[data-theme="dark"] .raw-fetch-toggle:has(input:checked) strong {
+[data-theme="dark"] .advanced-toggle:has(input:checked) strong {
   color: #f8fafc;
 }
 
-[data-theme="dark"] .raw-fetch-toggle small {
+[data-theme="dark"] .advanced-toggle small {
   color: #7d8ba0;
 }
 
-[data-theme="dark"] .raw-fetch-toggle:has(input:checked) small {
+[data-theme="dark"] .advanced-toggle:has(input:checked) small {
   color: #aab7c8;
 }
 
@@ -4510,13 +4510,13 @@ button.button.log-drawer-tab {
   box-shadow: 0 6px 14px rgba(15, 23, 42, 0.055), inset 0 1px 0 var(--chrome-highlight);
 }
 
-.raw-fetch-toggle {
+.advanced-toggle {
   min-height: 28px;
   padding: 4px 7px;
   border-radius: 10px;
 }
 
-.raw-fetch-toggle:hover {
+.advanced-toggle:hover {
   background: color-mix(in srgb, var(--surface-soft) 72%, transparent);
   color: var(--text);
 }
