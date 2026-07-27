@@ -58,7 +58,8 @@ mailto:PleasantPackey4209+b@outlook.com----password----client_id----refresh_toke
 | `account_file` | string | 否 | 启动时的 `--account-file` | 账号文件路径 |
 | `account` | string | 否 | 无 | 只处理指定目标收件地址；可带 `mailto:` 前缀 |
 | `mailbox` | string | 否 | `INBOX` | IMAP 邮箱目录 |
-| `limit` | integer | 否 | fetch 为 `20`，前端默认 `1` | 每个账号在精确 `To` 过滤后最多返回的邮件数，范围 `0..100` |
+| `limit` | integer | 否 | fetch 为 `20`，前端默认 `1` | 每个账号最多返回的邮件数，范围 `0..100`；启用收件人过滤时在过滤后计数 |
+| `filter_recipient` | boolean | 否 | `true` | 是否按账号记录中的完整目标地址精确匹配邮件 `To` 收件人；`false` 时返回邮箱目录中的最新邮件 |
 | `max_workers` | integer | 否 | `min(4, 账号数)` | 同时拉取账号的 worker 数，范围 `1..16`；只影响 `/api/fetch` |
 | `imap_host` | string | 否 | `outlook.office365.com` | IMAP 主机 |
 | `imap_port` | integer | 否 | `993` | IMAP SSL 端口 |
@@ -199,7 +200,7 @@ mailto:PleasantPackey4209+b@outlook.com----password----client_id----refresh_toke
 
 拉取邮件并返回本次会话的账号结果和邮件列表。Web 控制台只把结果保存在浏览器内存中；该接口不会写入 SQLite。
 
-`limit` 在目标收件地址过滤后计数。系统会从最新候选向前继续扫描，直到返回 `limit` 封精确匹配邮件或候选耗尽。
+`filter_recipient` 默认为 `true`。启用时，`limit` 在目标收件地址过滤后计数，系统会从最新候选向前继续扫描，直到返回 `limit` 封精确匹配邮件或候选耗尽；设为 `false` 时不检查 `To`，直接返回邮箱目录中最新的 `limit` 封邮件。
 
 ### Request
 
@@ -210,6 +211,7 @@ mailto:PleasantPackey4209+b@outlook.com----password----client_id----refresh_toke
   "limit": 1,
   "account": "user@outlook.com",
   "max_workers": 4,
+  "filter_recipient": true,
   "include_raw": false,
   "mock": false,
   "stop_on_error": false
@@ -220,6 +222,7 @@ mailto:PleasantPackey4209+b@outlook.com----password----client_id----refresh_toke
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
+| `filter_recipient` | boolean | 默认 `true`；`false` 时跳过 `To` 收件人匹配，返回邮箱目录中的最新邮件 |
 | `include_raw` | boolean | `true` 时返回 `raw_message` 可读文本视图和 `raw_message_base64` 无损字节表示，同时不限制预览下载大小 |
 | `mock` | boolean | `true` 时使用本地模拟邮件，不连接 Outlook |
 | `max_workers` | integer | 多账号请求的有界并发数，范围 `1..16`；省略时最多同时处理 4 个账号 |
