@@ -6,6 +6,8 @@ export const OperationPanel: React.FC = () => {
   const busy = useAppStore((s) => s.busy);
   const fetchScope = useAppStore((s) => s.fetchScope);
   const setFetchScope = useAppStore((s) => s.setFetchScope);
+  const filterRecipient = useAppStore((s) => s.filterRecipient);
+  const setFilterRecipient = useAppStore((s) => s.setFilterRecipient);
   const accounts = useAppStore((s) => s.accounts);
   const accountText = useAppStore((s) => s.accountText);
   const setBusy = useAppStore((s) => s.setBusy);
@@ -74,8 +76,9 @@ export const OperationPanel: React.FC = () => {
       mailbox: 'INBOX',
       limit: 1,
       scope: fetchScope,
+      filter_recipient: filterRecipient,
     });
-  }, [accountText, accounts.length, fetchScope, setBusy, startFetch]);
+  }, [accountText, accounts.length, fetchScope, filterRecipient, setBusy, startFetch]);
 
   return (
     <section className="panel operation-panel">
@@ -151,6 +154,22 @@ export const OperationPanel: React.FC = () => {
           全部账号
         </button>
       </div>
+
+      <details className="react-advanced-settings">
+        <summary>高级设置</summary>
+        <label className="react-advanced-toggle">
+          <input
+            type="checkbox"
+            checked={filterRecipient}
+            onChange={(event) => setFilterRecipient(event.target.checked)}
+            disabled={busy}
+          />
+          <span>
+            <strong>按收件人过滤</strong>
+            <small>精确匹配 To</small>
+          </span>
+        </label>
+      </details>
     </section>
   );
 };

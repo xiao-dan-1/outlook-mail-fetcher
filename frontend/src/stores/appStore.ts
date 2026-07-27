@@ -37,6 +37,7 @@ interface AppState {
 
   // UI
   fetchScope: FetchScope;
+  filterRecipient: boolean;
   theme: Theme;
   logs: LogEntry[];
   logDrawerOpen: boolean;
@@ -57,6 +58,7 @@ interface AppState {
   removeFailedRow: (email: string) => void;
   setBusy: (busy: boolean) => void;
   setFetchScope: (scope: FetchScope) => void;
+  setFilterRecipient: (filterRecipient: boolean) => void;
   toggleTheme: () => void;
   setTheme: (theme: Theme) => void;
   addLog: (entry: LogEntry) => void;
@@ -83,6 +85,7 @@ export const useAppStore = create<AppState>((set) => ({
   failedRows: [],
   busy: false,
   fetchScope: 'selected',
+  filterRecipient: true,
   theme: (localStorage.getItem('mailReceiverTheme') as Theme) || 'light',
   logs: [],
   logDrawerOpen: false,
@@ -136,6 +139,8 @@ export const useAppStore = create<AppState>((set) => ({
 
   setFetchScope: (scope) => set({ fetchScope: scope }),
 
+  setFilterRecipient: (filterRecipient) => set({ filterRecipient }),
+
   toggleTheme: () => set((state) => {
     const next = state.theme === 'dark' ? 'light' : 'dark';
     localStorage.setItem('mailReceiverTheme', next);
@@ -175,6 +180,7 @@ export const useAppStore = create<AppState>((set) => ({
     failedRows: [],
     busy: false,
     fetchScope: 'selected',
+    filterRecipient: true,
     logs: [],
   }),
 }));

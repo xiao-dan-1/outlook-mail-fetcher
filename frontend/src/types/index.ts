@@ -28,6 +28,7 @@ export interface FetchOptions {
   mailbox?: string;
   limit?: number;
   account?: string;
+  filter_recipient?: boolean;
   include_raw?: boolean;
   imap_host?: string;
   imap_port?: number;

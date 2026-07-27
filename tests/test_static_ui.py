@@ -6,6 +6,9 @@ import unittest
 STATIC_HTML = Path(__file__).resolve().parents[1] / "mail_receiver" / "static" / "index.html"
 STATIC_JS = Path(__file__).resolve().parents[1] / "mail_receiver" / "static" / "app.js"
 STATIC_CSS = Path(__file__).resolve().parents[1] / "mail_receiver" / "static" / "app.css"
+REACT_OPERATION_PANEL = Path(__file__).resolve().parents[1] / "frontend" / "src" / "components" / "OperationPanel.tsx"
+REACT_STORE = Path(__file__).resolve().parents[1] / "frontend" / "src" / "stores" / "appStore.ts"
+REACT_TYPES = Path(__file__).resolve().parents[1] / "frontend" / "src" / "types" / "index.ts"
 
 
 def section_html(html: str, title: str) -> str:
@@ -3224,6 +3227,21 @@ class StaticUiTests(unittest.TestCase):
         )
         self.assertIn(".advanced-toggle", css)
         self.assertIn(".advanced-toggle input", css)
+
+    def test_react_operation_panel_sends_recipient_filter_setting(self) -> None:
+        panel = REACT_OPERATION_PANEL.read_text(encoding="utf-8")
+        store = REACT_STORE.read_text(encoding="utf-8")
+        types = REACT_TYPES.read_text(encoding="utf-8")
+
+        self.assertIn("filterRecipient: boolean", store)
+        self.assertIn("filterRecipient: true", store)
+        self.assertIn("setFilterRecipient", store)
+        self.assertIn("filter_recipient?: boolean", types)
+        self.assertIn("const filterRecipient = useAppStore", panel)
+        self.assertIn("filter_recipient: filterRecipient", panel)
+        self.assertIn("按收件人过滤", panel)
+        self.assertIn("精确匹配 To", panel)
+        self.assertIn("disabled={busy}", panel)
 
     def test_operation_console_uses_minimal_modern_visual_treatment(self) -> None:
         css = STATIC_CSS.read_text(encoding="utf-8")
