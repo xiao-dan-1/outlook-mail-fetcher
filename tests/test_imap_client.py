@@ -428,6 +428,35 @@ class FetchMessagesInstrumentedTests(unittest.TestCase):
             InstrumentedIMAP.instances[0].commands,
         )
 
+    def test_unfiltered_fetch_searches_all_and_returns_newest_messages(self) -> None:
+        target = "PleasantPackey4209+b@outlook.com"
+        InstrumentedIMAP.reset(count=0)
+        InstrumentedIMAP.messages = [
+            ("1", _raw_message_to("1", "first@example.com")),
+            ("2", _raw_message_to("2", "second@example.com")),
+            ("3", _raw_message_to("3", "third@example.com")),
+        ]
+
+        with patch(
+            "mail_receiver.imap_client.refresh_access_token",
+            return_value=SimpleNamespace(access_token="access-token"),
+        ), patch("mail_receiver.imap_client.imaplib.IMAP4_SSL", InstrumentedIMAP):
+            records = fetch_messages(
+                _account(target),
+                limit=2,
+                filter_recipient=False,
+            )
+
+        self.assertEqual([record.uid for record in records], ["2", "3"])
+        self.assertIn(
+            ("UID", "SEARCH", None, "ALL"),
+            InstrumentedIMAP.instances[0].commands,
+        )
+        self.assertNotIn(
+            ("UID", "SEARCH", None, "HEADER", "TO", target),
+            InstrumentedIMAP.instances[0].commands,
+        )
+
     def test_alias_fetch_scans_older_candidates_until_filtered_limit_is_full(self) -> None:
         target = "PleasantPackey4209+b@outlook.com"
         InstrumentedIMAP.reset(count=0)

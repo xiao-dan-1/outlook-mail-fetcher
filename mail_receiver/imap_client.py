@@ -68,6 +68,7 @@ class FetchOptions:
     token_timeout: int
     imap_timeout: int | float | None
     debug: bool
+    filter_recipient: bool
     diagnostics: FetchDiagnostics | None
 
 
@@ -120,6 +121,7 @@ def fetch_messages(
     token_timeout: int = 30,
     imap_timeout: int | float | None = DEFAULT_IMAP_TIMEOUT,
     debug: bool = False,
+    filter_recipient: bool = True,
     diagnostics: FetchDiagnostics | None = None,
     message_parser: MessageParser | None = None,
 ) -> list[EmailRecord]:
@@ -135,6 +137,7 @@ def fetch_messages(
         token_timeout=token_timeout,
         imap_timeout=imap_timeout,
         debug=debug,
+        filter_recipient=filter_recipient,
         diagnostics=diagnostics,
     )
     if options.limit <= 0:
@@ -174,7 +177,7 @@ def fetch_messages(
             "select",
             lambda: _select_mailbox_info(client, options.mailbox),
         )
-        return _fetch_recent_matching_records_by_uid(
+        return _fetch_recent_records_by_uid(
             client,
             account_email=account.email,
             mailbox=options.mailbox,
@@ -182,6 +185,7 @@ def fetch_messages(
             limit=options.limit,
             message_parts=_message_fetch_parts(options.max_bytes),
             message_parser=parser,
+            filter_recipient=options.filter_recipient,
             diagnostics=options.diagnostics,
         )
 
@@ -280,7 +284,7 @@ def _parse_uidvalidity_response(data: Iterable[object], *, allow_bare_digits: bo
     return None
 
 
-def _fetch_recent_matching_records_by_uid(
+def _fetch_recent_records_by_uid(
     client: imaplib.IMAP4_SSL,
     *,
     account_email: str,
@@ -289,12 +293,16 @@ def _fetch_recent_matching_records_by_uid(
     limit: int,
     message_parts: str,
     message_parser: MessageParser,
+    filter_recipient: bool,
     diagnostics: FetchDiagnostics | None,
 ) -> list[EmailRecord]:
     candidate_uids = _timed_stage(
         diagnostics,
         "fetch",
-        lambda: _search_message_uids(client, recipient=account_email),
+        lambda: _search_message_uids(
+            client,
+            recipient=account_email if filter_recipient else None,
+        ),
     )
     newest_matches: list[EmailRecord] = []
     batch_end = len(candidate_uids)
@@ -323,17 +331,28 @@ def _fetch_recent_matching_records_by_uid(
                 for _uid, raw_message, _raw_message_complete in payloads
             )
             diagnostics.message_count += len(payloads)
-        batch_matches = _timed_stage(
-            diagnostics,
-            "parse",
-            lambda: _records_from_matching_payloads(
+        def parse_batch() -> list[EmailRecord]:
+            if filter_recipient:
+                return _records_from_matching_payloads(
+                    payloads,
+                    target_recipient=account_email,
+                    account_email=account_email,
+                    mailbox=mailbox,
+                    uidvalidity=uidvalidity,
+                    message_parser=message_parser,
+                )
+            return _records_from_message_payloads(
                 payloads,
-                target_recipient=account_email,
                 account_email=account_email,
                 mailbox=mailbox,
                 uidvalidity=uidvalidity,
                 message_parser=message_parser,
-            ),
+            )
+
+        batch_matches = _timed_stage(
+            diagnostics,
+            "parse",
+            parse_batch,
         )
         for record in sorted(
             batch_matches,
@@ -355,11 +374,16 @@ def _fetch_recent_matching_records_by_uid(
 def _search_message_uids(
     client: imaplib.IMAP4_SSL,
     *,
-    recipient: str,
+    recipient: str | None,
 ) -> list[str]:
+    search_args = (
+        ("SEARCH", None, "HEADER", "TO", recipient)
+        if recipient is not None
+        else ("SEARCH", None, "ALL")
+    )
     status, data = _imap_operation(
         "search message UIDs",
-        lambda: client.uid("SEARCH", None, "HEADER", "TO", recipient),
+        lambda: client.uid(*search_args),
     )
     if status != "OK":
         raise ImapReceiveError(f"failed to search message UIDs: {status}")

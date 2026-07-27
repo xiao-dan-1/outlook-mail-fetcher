@@ -58,6 +58,7 @@ class OutlookAccountMailFetcher:
             scope=options.scope,
             token_timeout=options.token_timeout,
             debug=options.debug,
+            filter_recipient=options.filter_recipient,
             diagnostics=diagnostics,
         )
 

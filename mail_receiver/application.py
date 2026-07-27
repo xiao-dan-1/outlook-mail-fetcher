@@ -112,6 +112,7 @@ class AccountFetchOptions:
     token_timeout: int = 30
     imap_timeout: int | float | None = 30
     debug: bool = False
+    filter_recipient: bool = True
 
 
 @dataclass
