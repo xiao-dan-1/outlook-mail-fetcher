@@ -77,7 +77,7 @@ mailto:PleasantPackey4209+b@outlook.com----password----client_id----refresh_toke
 
 ```json
 {
-  "version": "0.2.1",
+  "version": "0.2.2",
   "account_file": null,
   "defaults": {
     "mailbox": "INBOX",
