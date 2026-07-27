@@ -271,6 +271,22 @@ class WebServiceTests(unittest.TestCase):
                 self.assert_json_error(response, 400)
                 self.assertIn(name, response[2]["error"])
 
+    def test_fetch_rejects_null_recipient_filter_over_http(self) -> None:
+        response = self.request_json(
+            "POST",
+            "/api/fetch",
+            body=json.dumps(
+                {
+                    "account_text": "user@outlook.com----secret----client----refresh-token",
+                    "mock": True,
+                    "filter_recipient": None,
+                }
+            ).encode("utf-8"),
+        )
+
+        self.assert_json_error(response, 400)
+        self.assertIn("filter_recipient", response[2]["error"])
+
     def test_payload_int_rejects_non_finite_floats_with_field_name(self) -> None:
         for value in (float("inf"), float("-inf"), float("nan")):
             with self.subTest(value=value):
@@ -289,10 +305,9 @@ class WebServiceTests(unittest.TestCase):
 
     def test_payload_bool_accepts_only_boolean_values(self) -> None:
         self.assertFalse(web.payload_bool({}, "mock", False))
-        self.assertTrue(web.payload_bool({"mock": None}, "mock", True))
         self.assertFalse(web.payload_bool({"mock": False}, "mock", True))
         self.assertTrue(web.payload_bool({"mock": True}, "mock", False))
-        for value in ("false", "true", 0, 1, ""):
+        for value in (None, "false", "true", 0, 1, ""):
             with self.subTest(value=value):
                 with self.assertRaisesRegex(ValueError, "mock"):
                     web.payload_bool({"mock": value}, "mock", False)

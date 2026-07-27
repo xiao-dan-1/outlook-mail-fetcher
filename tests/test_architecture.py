@@ -5,6 +5,8 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 import unittest
 
+from mail_receiver.web import payload_bool
+
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -221,6 +223,8 @@ class ArchitectureTests(unittest.TestCase):
             source,
         )
         self.assertIn("filter_recipient=filter_recipient", source)
+        with self.assertRaisesRegex(ValueError, "filter_recipient"):
+            payload_bool({"filter_recipient": None}, "filter_recipient", True)
 
 
 if __name__ == "__main__":

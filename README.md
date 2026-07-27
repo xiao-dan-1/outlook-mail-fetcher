@@ -14,7 +14,7 @@
 
 每行一个账号，格式为 `email----password----client_id----refresh_token`。
 
-第一字段是目标收件地址，也可以带可选的 `mailto:` 前缀，例如 `mailto:PleasantPackey4209+b@outlook.com----password----client_id----refresh_token`。带 `+tag` 的地址会使用去掉标签后的基础邮箱（例如 `PleasantPackey4209@outlook.com`）完成 OAuth2/IMAP 登录。Web 高级设置中的“按收件人过滤”默认开启，此时按完整目标地址精确匹配邮件的 `To` 收件人，`limit` 在过滤后计数；关闭后则直接返回基础邮箱 `INBOX` 中最新的 `limit` 封邮件。
+第一字段是目标收件地址，也可以带可选的 `mailto:` 前缀，例如 `mailto:PleasantPackey4209+b@outlook.com----password----client_id----refresh_token`。带 `+tag` 的地址会使用去掉标签后的基础邮箱（例如 `PleasantPackey4209@outlook.com`）完成 OAuth2/IMAP 登录。Web 高级设置中的“按收件人过滤”默认开启，此时按完整目标地址精确匹配邮件的 `To` 收件人，`limit` 在过滤后计数；关闭后则直接返回基础邮箱中所选邮箱目录的最新 `limit` 封邮件。
 
 | 字段 | 说明 |
 | --- | --- |

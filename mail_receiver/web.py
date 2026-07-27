@@ -295,9 +295,9 @@ def payload_int(payload: dict[str, Any], name: str, default: int) -> int:
 
 
 def payload_bool(payload: dict[str, Any], name: str, default: bool) -> bool:
-    value = payload.get(name, default)
-    if value is None:
+    if name not in payload:
         return default
+    value = payload[name]
     if type(value) is not bool:
         raise ValueError(f"{name} must be a boolean")
     return value
