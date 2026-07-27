@@ -20,6 +20,7 @@ from .application import (
     MAX_ACCOUNT_FETCH_WORKERS,
     AccountFetchOptions,
     BatchFetchService,
+    FetchDiagnostics,
 )
 from .imap_client import DEFAULT_IMAP_HOST, DEFAULT_IMAP_PORT, DEFAULT_IMAP_TIMEOUT, fetch_messages
 from .mail_fetching import OutlookAccountMailFetcher
@@ -181,6 +182,7 @@ async def websocket_fetch(websocket: WebSocket) -> None:
             limit = payload_int(data, "limit", 20)
             selected_account = data.get("account", "").strip()
             include_raw = data.get("include_raw", False)
+            filter_recipient = payload_bool(data, "filter_recipient", True)
             
             if selected_account:
                 accounts = filter_accounts_by_email(accounts, selected_account)
@@ -196,6 +198,7 @@ async def websocket_fetch(websocket: WebSocket) -> None:
                 scope=data.get("scope", DEFAULT_SCOPE),
                 token_timeout=payload_int(data, "token_timeout", 8),
                 debug=False,
+                filter_recipient=filter_recipient,
             )
             
             fetcher = OutlookAccountMailFetcher(fetch_function=fetch_messages)

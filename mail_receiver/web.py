@@ -163,6 +163,7 @@ def fetch_data(payload: dict[str, Any], config: WebConfig) -> dict[str, Any]:
     use_mock = payload_bool(payload, "mock", False)
     stop_on_error = payload_bool(payload, "stop_on_error", False)
     include_raw = payload_bool(payload, "include_raw", False)
+    filter_recipient = payload_bool(payload, "filter_recipient", True)
     imap_port = payload_int(payload, "imap_port", DEFAULT_IMAP_PORT)
     imap_timeout = payload_int(payload, "imap_timeout", WEB_DEFAULT_IMAP_TIMEOUT)
     token_timeout = payload_int(payload, "token_timeout", WEB_DEFAULT_TOKEN_TIMEOUT)
@@ -190,6 +191,7 @@ def fetch_data(payload: dict[str, Any], config: WebConfig) -> dict[str, Any]:
         scope=str(payload.get("scope") or DEFAULT_SCOPE),
         token_timeout=token_timeout,
         debug=False,
+        filter_recipient=filter_recipient,
     )
     fetcher = (
         MockAccountMailFetcher(fetch_function=mock_messages)

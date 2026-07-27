@@ -211,6 +211,17 @@ class ArchitectureTests(unittest.TestCase):
                 self.assertIn(expected_service, called_names)
                 self.assertIn(expected_method, called_attributes)
 
+    def test_fastapi_websocket_uses_strict_recipient_filter_option(self) -> None:
+        source = (ROOT / "mail_receiver" / "fastapi_server.py").read_text(
+            encoding="utf-8"
+        )
+
+        self.assertIn(
+            'filter_recipient = payload_bool(data, "filter_recipient", True)',
+            source,
+        )
+        self.assertIn("filter_recipient=filter_recipient", source)
+
 
 if __name__ == "__main__":
     unittest.main()

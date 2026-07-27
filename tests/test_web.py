@@ -258,7 +258,7 @@ class WebServiceTests(unittest.TestCase):
 
     def test_fetch_rejects_string_boolean_fields_over_http(self) -> None:
         account_text = "user@outlook.com----secret----client----refresh-token"
-        for name in ("mock", "include_raw", "stop_on_error"):
+        for name in ("mock", "include_raw", "stop_on_error", "filter_recipient"):
             with self.subTest(name=name):
                 response = self.request_json(
                     "POST",
@@ -924,6 +924,30 @@ class WebServiceTests(unittest.TestCase):
 
             self.assertEqual(data["failed"], 0)
             self.assertEqual(seen_kwargs["imap_timeout"], 6)
+
+    def test_fetch_passes_recipient_filter_to_core_client(self) -> None:
+        account_text = "user@outlook.com----secret----client----refresh-token"
+
+        for requested, expected in ((False, False), (None, True)):
+            with self.subTest(filter_recipient=requested):
+                seen_kwargs = {}
+
+                def fake_fetch(_account, **kwargs):
+                    seen_kwargs.update(kwargs)
+                    return []
+
+                payload = {
+                    "account_text": account_text,
+                    "limit": 1,
+                }
+                if requested is not None:
+                    payload["filter_recipient"] = requested
+
+                with patch("mail_receiver.web.fetch_messages", side_effect=fake_fetch):
+                    data = fetch_data(payload, WebConfig())
+
+                self.assertEqual(data["failed"], 0)
+                self.assertIs(seen_kwargs["filter_recipient"], expected)
 
     def test_fetch_processes_multiple_accounts_concurrently(self) -> None:
         with TemporaryDirectory() as directory:
