@@ -29,6 +29,31 @@ from mail_receiver.web import (
 
 
 class WebServiceTests(unittest.TestCase):
+    def test_mailto_alias_is_normalized_and_preserved_as_mock_identity(self) -> None:
+        target = "PleasantPackey4209+b@outlook.com"
+        account_text = (
+            f"mailto:{target}----secret----client----refresh-token"
+        )
+
+        parsed = inspect_input_accounts_data(
+            {"account_text": account_text},
+            WebConfig(),
+        )
+        fetched = fetch_data(
+            {
+                "account_text": account_text,
+                "account": f"mailto:{target}",
+                "limit": 1,
+                "mock": True,
+            },
+            WebConfig(),
+        )
+
+        self.assertEqual(parsed["accounts"][0]["email"], target)
+        self.assertEqual(fetched["rows"][0]["email"], target)
+        self.assertEqual(fetched["messages"][0]["account_email"], target)
+        self.assertEqual(fetched["messages"][0]["recipients"], target)
+
     def test_log_message_escapes_address_and_formatted_request_before_logging(self) -> None:
         handler_type = create_handler(WebConfig())
         handler = object.__new__(handler_type)

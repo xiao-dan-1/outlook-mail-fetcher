@@ -147,6 +147,9 @@ function createRuntime({
   const bridge = `
 globalThis.__accountValidationRuntimeTest = {
   state,
+  normalizeAccountTargetEmail: typeof normalizeAccountTargetEmail === 'function'
+    ? normalizeAccountTargetEmail
+    : null,
   inspectAccountText,
   shouldAutoParseAccountText,
   syncActionAvailability,
@@ -205,6 +208,17 @@ globalThis.__accountValidationRuntimeTest = {
     timerCount: () => timers.size,
   };
 }
+
+test('normalizes mailto-prefixed tagged account targets explicitly', () => {
+  const harness = createRuntime();
+  assert.equal(typeof harness.runtime.normalizeAccountTargetEmail, 'function');
+  assert.equal(
+    harness.runtime.normalizeAccountTargetEmail(
+      '  MAILTO:PleasantPackey4209+b@outlook.com  ',
+    ),
+    'PleasantPackey4209+b@outlook.com',
+  );
+});
 
 test('inspectAccountText trims every field and rejects empty required credentials', () => {
   const harness = createRuntime();

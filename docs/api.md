@@ -38,6 +38,14 @@ POST 接口的 JSON 请求体最大为 1 MiB，并须在默认 5 秒总读取期
 email----password----client_id----refresh_token
 ```
 
+第一字段是目标收件地址，可带可选的 `mailto:` 前缀。带 `+tag` 的 Outlook 地址会通过去掉标签后的基础邮箱登录，但 API、账号选择和邮件结果仍使用完整目标地址。例如：
+
+```text
+mailto:PleasantPackey4209+b@outlook.com----password----client_id----refresh_token
+```
+
+真实拉取会先用完整目标地址缩小 `To` 候选范围，再按 RFC 邮件地址做忽略大小写的精确匹配。仅出现在 `Cc` 或 `Bcc` 中不算命中。
+
 接口返回账号信息时会脱敏 `password` 和 `refresh_token`。
 
 ## Shared request fields
@@ -48,9 +56,9 @@ email----password----client_id----refresh_token
 | --- | --- | --- | --- | --- |
 | `account_text` | string | 否 | 无 | 多行账号文本；优先级高于 `account_file` |
 | `account_file` | string | 否 | 启动时的 `--account-file` | 账号文件路径 |
-| `account` | string | 否 | 无 | 只处理指定邮箱 |
+| `account` | string | 否 | 无 | 只处理指定目标收件地址；可带 `mailto:` 前缀 |
 | `mailbox` | string | 否 | `INBOX` | IMAP 邮箱目录 |
-| `limit` | integer | 否 | fetch 为 `20`，前端默认 `1` | 每个账号最多拉取的邮件数，范围 `0..100` |
+| `limit` | integer | 否 | fetch 为 `20`，前端默认 `1` | 每个账号在精确 `To` 过滤后最多返回的邮件数，范围 `0..100` |
 | `max_workers` | integer | 否 | `min(4, 账号数)` | 同时拉取账号的 worker 数，范围 `1..16`；只影响 `/api/fetch` |
 | `imap_host` | string | 否 | `outlook.office365.com` | IMAP 主机 |
 | `imap_port` | integer | 否 | `993` | IMAP SSL 端口 |
@@ -190,6 +198,8 @@ email----password----client_id----refresh_token
 ## POST /api/fetch
 
 拉取邮件并返回本次会话的账号结果和邮件列表。Web 控制台只把结果保存在浏览器内存中；该接口不会写入 SQLite。
+
+`limit` 在目标收件地址过滤后计数。系统会从最新候选向前继续扫描，直到返回 `limit` 封精确匹配邮件或候选耗尽。
 
 ### Request
 

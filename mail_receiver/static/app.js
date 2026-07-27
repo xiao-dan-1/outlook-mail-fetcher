@@ -616,6 +616,10 @@ function setStatus(text, tone = "ready") {
   el.statusModule.classList.add(`is-${safeTone}`);
 }
 
+function normalizeAccountTargetEmail(value) {
+  return String(value || "").trim().replace(/^mailto:/i, "").trim();
+}
+
 function inspectAccountText(value) {
   const lines = String(value || "")
     .split(/\r?\n/)
@@ -625,8 +629,9 @@ function inspectAccountText(value) {
   let invalidLines = 0;
   for (const line of lines) {
     const parts = line.split("----").map((part) => part.trim());
+    const email = normalizeAccountTargetEmail(parts[0]);
     const looksValid = parts.length === 4
-      && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(parts[0] || "")
+      && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
       && parts.slice(1).every(Boolean);
     if (looksValid) {
       validLines += 1;

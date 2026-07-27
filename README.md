@@ -12,15 +12,13 @@
 
 ## Account Format
 
-每行一个账号，字段使用 `----` 分隔：
+每行一个账号，格式为 `email----password----client_id----refresh_token`。
 
-```text
-email----password----client_id----refresh_token
-```
+第一字段是目标收件地址，也可以带可选的 `mailto:` 前缀，例如 `mailto:PleasantPackey4209+b@outlook.com----password----client_id----refresh_token`。带 `+tag` 的地址会使用去掉标签后的基础邮箱（例如 `PleasantPackey4209@outlook.com`）完成 OAuth2/IMAP 登录，再按完整目标地址精确过滤邮件的 `To` 收件人；`limit` 表示过滤后最多返回的匹配邮件数。
 
 | 字段 | 说明 |
 | --- | --- |
-| `email` | Outlook 邮箱地址。 |
+| `email` | 目标收件地址；支持可选 `mailto:` 前缀和 Outlook `+tag`。 |
 | `password` | 订单附带密码；IMAP 登录不直接使用。 |
 | `client_id` | Microsoft OAuth 应用 ID。 |
 | `refresh_token` | 用于换取 IMAP OAuth2 access token。 |
@@ -114,7 +112,7 @@ python -m mail_receiver.cli fetch accounts.txt --account user@outlook.com --limi
 | --- | --- |
 | `--mailbox INBOX` | 邮箱目录，默认 `INBOX`。 |
 | `--limit 20` | 每个账号最多拉取的邮件数。 |
-| `--account user@outlook.com` | 只处理指定邮箱。 |
+| `--account user@outlook.com` | 只处理指定目标收件地址；可带 `mailto:` 前缀。 |
 | `--mock` | 使用本地模拟邮件。 |
 | `--max-workers 4` | 多账号并发数，范围 `1..16`，默认最多并发 4 个账号。 |
 | `--db path\to\mail.sqlite3` | SQLite 数据库路径。 |

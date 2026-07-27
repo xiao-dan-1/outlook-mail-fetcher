@@ -2,6 +2,9 @@ import React, { useState, useCallback, useEffect } from 'react';
 import { useAppStore } from '../stores/appStore';
 import { useAccounts } from '../hooks/useMail';
 
+const normalizeAccountTargetEmail = (value: string): string =>
+  value.trim().replace(/^mailto:/i, '').trim();
+
 export const AccountInput: React.FC = () => {
   const [input, setInput] = useState('');
   const { parseAccounts, busy } = useAccounts();
@@ -39,7 +42,10 @@ export const AccountInput: React.FC = () => {
     let invalid = 0;
     for (const line of lines) {
       const parts = line.split('----').map((p) => p.trim());
-      const looksValid = parts.length === 4 && parts[0].includes('@') && parts.slice(1).every(Boolean);
+      const email = normalizeAccountTargetEmail(parts[0] || '');
+      const looksValid = parts.length === 4
+        && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
+        && parts.slice(1).every(Boolean);
       if (looksValid) valid++;
       else invalid++;
     }
