@@ -2,20 +2,21 @@
 
 from __future__ import annotations
 
+import argparse
 import asyncio
-import json
 import logging
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
-from fastapi.responses import HTMLResponse
+from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 
 from . import __version__
-from .accounts import AccountFormatError, filter_accounts_by_email, load_accounts, parse_accounts
+from .accounts import AccountFormatError, parse_accounts
 from .application import (
     MAX_ACCOUNT_FETCH_WORKERS,
     AccountFetchOptions,
@@ -26,9 +27,17 @@ from .imap_client import DEFAULT_IMAP_HOST, DEFAULT_IMAP_PORT, DEFAULT_IMAP_TIME
 from .mail_fetching import OutlookAccountMailFetcher
 from .oauth import DEFAULT_SCOPE, TOKEN_ENDPOINT
 from .output import visible_text
-from .web import WebConfig, resolve_accounts, payload_int, payload_bool
+from .web import (
+    WebConfig,
+    email_record_to_dict,
+    fetch_data,
+    filter_accounts,
+    payload_bool,
+    payload_int,
+)
 
 LOGGER = logging.getLogger(__name__)
+FRONTEND_DIST_DIR = Path(__file__).resolve().parents[1] / "frontend" / "dist"
 
 # WebSocket connection manager for progress updates
 class ConnectionManager:
@@ -62,10 +71,6 @@ class ConnectionManager:
 
 manager = ConnectionManager()
 
-# Store for active fetch tasks
-active_tasks: dict[str, asyncio.Task] = {}
-
-
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Application lifespan manager."""
@@ -74,8 +79,6 @@ async def lifespan(app: FastAPI):
     yield
     # Shutdown
     LOGGER.info("FastAPI server shutting down...")
-    for task in active_tasks.values():
-        task.cancel()
 
 
 app = FastAPI(
@@ -93,8 +96,9 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Static files (serve the built frontend)
-app.mount("/static", StaticFiles(directory="frontend/dist", html=True), name="static")
+@app.exception_handler(ValueError)
+async def value_error_handler(_request: Request, exc: ValueError) -> JSONResponse:
+    return JSONResponse(status_code=400, content={"error": str(exc)})
 
 
 @app.get("/api/config")
@@ -143,11 +147,8 @@ async def inspect_accounts(payload: dict[str, Any]) -> dict[str, Any]:
 @app.post("/api/fetch")
 async def fetch_mail(payload: dict[str, Any]) -> dict[str, Any]:
     """Fetch mail for accounts (HTTP endpoint, no WebSocket)."""
-    # For backward compatibility, keep the original fetch logic
-    # In production, use WebSocket for real-time progress
-    from .web import fetch_data
     config = WebConfig()
-    return fetch_data(payload, config)
+    return await asyncio.to_thread(fetch_data, payload, config)
 
 
 @app.websocket("/ws/fetch")
@@ -163,7 +164,7 @@ async def websocket_fetch(websocket: WebSocket) -> None:
             if not account_text:
                 await manager.send_progress(websocket, {
                     "status": "error",
-                    "message": "account_text is required",
+                    "error": "account_text is required",
                 })
                 continue
             
@@ -173,7 +174,7 @@ async def websocket_fetch(websocket: WebSocket) -> None:
             except AccountFormatError as exc:
                 await manager.send_progress(websocket, {
                     "status": "error",
-                    "message": str(exc),
+                    "error": str(exc),
                 })
                 continue
             
@@ -185,7 +186,7 @@ async def websocket_fetch(websocket: WebSocket) -> None:
             filter_recipient = payload_bool(data, "filter_recipient", True)
             
             if selected_account:
-                accounts = filter_accounts_by_email(accounts, selected_account)
+                accounts = filter_accounts(accounts, selected_account)
             
             options = AccountFetchOptions(
                 mailbox=mailbox,
@@ -214,14 +215,24 @@ async def websocket_fetch(websocket: WebSocket) -> None:
             # Fetch with progress tracking
             completed = 0
             failed = 0
-            all_messages = []
+            next_message_id = 1
             
             for account in accounts:
                 try:
                     # Fetch single account
-                    result = fetcher.fetch(account, options, FetchDiagnostics())
+                    result = await asyncio.to_thread(
+                        fetcher.fetch,
+                        account,
+                        options,
+                        FetchDiagnostics(),
+                    )
                     completed += 1
-                    all_messages.extend(result)
+                    serialized_messages = []
+                    for record in result:
+                        serialized_messages.append(
+                            email_record_to_dict(record, next_id=next_message_id)
+                        )
+                        next_message_id += 1
                     
                     await manager.send_progress(websocket, {
                         "status": "progress",
@@ -229,10 +240,12 @@ async def websocket_fetch(websocket: WebSocket) -> None:
                         "completed": completed,
                         "failed": failed,
                         "total": len(accounts),
-                        "messages": len(result),
+                        "fetched": len(serialized_messages),
+                        "messages": serialized_messages,
                     })
                 except Exception as exc:
                     failed += 1
+                    completed += 1
                     LOGGER.error("Fetch failed for %s: %s", account.email, exc)
                     await manager.send_progress(websocket, {
                         "status": "account_failed",
@@ -249,7 +262,6 @@ async def websocket_fetch(websocket: WebSocket) -> None:
                 "total": len(accounts),
                 "completed": completed,
                 "failed": failed,
-                "messages": len(all_messages),
             })
             
     except WebSocketDisconnect:
@@ -258,13 +270,38 @@ async def websocket_fetch(websocket: WebSocket) -> None:
         LOGGER.error("WebSocket error: %s", exc)
         await manager.send_progress(websocket, {
             "status": "error",
-            "message": str(exc),
+            "error": str(exc),
         })
         manager.disconnect(websocket)
 
 
-@app.get("/")
-async def root() -> HTMLResponse:
-    """Serve the frontend application."""
-    with open("frontend/dist/index.html", "r", encoding="utf-8") as f:
-        return HTMLResponse(content=f.read())
+app.mount(
+    "/",
+    StaticFiles(directory=FRONTEND_DIST_DIR, html=True),
+    name="frontend",
+)
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description="Run the FastAPI Outlook Mail Fetcher.")
+    parser.add_argument("--host", default="127.0.0.1", help="Bind host.")
+    parser.add_argument("--port", type=int, default=8765, help="Bind port.")
+    parser.add_argument("--debug", action="store_true", help="Enable debug logging.")
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    import uvicorn
+
+    uvicorn.run(
+        app,
+        host=args.host,
+        port=args.port,
+        log_level="debug" if args.debug else "info",
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
