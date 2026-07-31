@@ -56,6 +56,17 @@ class FastApiServerTests(unittest.TestCase):
         self.assertIsNotNone(asset_match)
         self.assertEqual(self.client.get(asset_match.group(1)).status_code, 200)
 
+    def test_pwa_manifest_references_served_files(self) -> None:
+        manifest_response = self.client.get("/manifest.webmanifest")
+
+        self.assertEqual(manifest_response.status_code, 200)
+        self.assertEqual(self.client.get("/registerSW.js").status_code, 200)
+        manifest = manifest_response.json()
+        self.assertEqual(manifest["lang"], "zh-CN")
+        for icon in manifest["icons"]:
+            with self.subTest(icon=icon["src"]):
+                self.assertEqual(self.client.get(icon["src"]).status_code, 200)
+
     def test_module_import_does_not_depend_on_current_working_directory(self) -> None:
         environment = os.environ.copy()
         environment["PYTHONPATH"] = str(ROOT)

@@ -38,6 +38,18 @@ export interface FetchOptions {
   scope?: string;
 }
 
+export interface FetchProgressEvent {
+  type: 'progress';
+  status: 'started' | 'progress' | 'completed' | 'error' | 'account_failed';
+  total: number;
+  completed: number;
+  failed: number;
+  account?: string;
+  fetched?: number;
+  messages?: Message[];
+  error?: string;
+}
+
 export interface Message {
   id: number;
   account_email: string;

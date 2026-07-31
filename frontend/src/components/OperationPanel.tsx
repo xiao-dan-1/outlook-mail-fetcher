@@ -1,6 +1,7 @@
 import React, { useCallback, useState } from 'react';
 import { useAppStore } from '../stores/appStore';
 import { useWebSocketFetch } from '../hooks/useWebSocket';
+import type { FetchProgressEvent } from '../types';
 
 export const OperationPanel: React.FC = () => {
   const busy = useAppStore((s) => s.busy);
@@ -10,6 +11,8 @@ export const OperationPanel: React.FC = () => {
   const setFilterRecipient = useAppStore((s) => s.setFilterRecipient);
   const accounts = useAppStore((s) => s.accounts);
   const accountText = useAppStore((s) => s.accountText);
+  const selectedAccountEmail = useAppStore((s) => s.selectedAccountEmail);
+  const setSelectedAccount = useAppStore((s) => s.setSelectedAccount);
   const setBusy = useAppStore((s) => s.setBusy);
   const addLog = useAppStore((s) => s.addLog);
   const addMessages = useAppStore((s) => s.addMessages);
@@ -17,7 +20,7 @@ export const OperationPanel: React.FC = () => {
 
   const [progress, setProgress] = useState({ total: 0, completed: 0, failed: 0 });
 
-  const handleProgress = useCallback((data: any) => {
+  const handleProgress = useCallback((data: FetchProgressEvent) => {
     setProgress({
       total: data.total || 0,
       completed: data.completed || 0,
@@ -25,9 +28,12 @@ export const OperationPanel: React.FC = () => {
     });
 
     if (data.status === 'progress' && data.account) {
+      if (data.messages?.length) {
+        addMessages(data.account, data.messages);
+      }
       setAccountStatus(data.account, {
         kind: 'fetch',
-        fetched: data.messages || 0,
+        fetched: data.fetched ?? data.messages?.length ?? 0,
       });
     } else if (data.status === 'account_failed' && data.account) {
       setAccountStatus(data.account, {
@@ -35,9 +41,9 @@ export const OperationPanel: React.FC = () => {
         error: data.error || 'Unknown error',
       });
     }
-  }, [setAccountStatus]);
+  }, [addMessages, setAccountStatus]);
 
-  const handleComplete = useCallback((data: any) => {
+  const handleComplete = useCallback((data: FetchProgressEvent) => {
     setBusy(false);
     addLog({
       id: Math.random().toString(36).substring(2, 9),
@@ -73,12 +79,12 @@ export const OperationPanel: React.FC = () => {
     
     startFetch({
       account_text: accountText,
+      account: fetchScope === 'selected' ? selectedAccountEmail : undefined,
       mailbox: 'INBOX',
       limit: 1,
-      scope: fetchScope,
       filter_recipient: filterRecipient,
     });
-  }, [accountText, accounts.length, fetchScope, filterRecipient, setBusy, startFetch]);
+  }, [accountText, accounts.length, fetchScope, filterRecipient, selectedAccountEmail, setBusy, startFetch]);
 
   return (
     <section className="panel operation-panel">
@@ -113,7 +119,12 @@ export const OperationPanel: React.FC = () => {
               type="button"
               className={`button primary ${busy ? 'is-busy' : ''}`}
               onClick={handleFetch}
-              disabled={busy || accounts.length === 0 || !isConnected}
+              disabled={
+                busy
+                || accounts.length === 0
+                || !isConnected
+                || (fetchScope === 'selected' && !selectedAccountEmail)
+              }
               aria-busy={busy}
             >
               {busy ? (
@@ -154,6 +165,23 @@ export const OperationPanel: React.FC = () => {
           全部账号
         </button>
       </div>
+
+      {fetchScope === 'selected' && (
+        <label className="field-label account-select-field">
+          <span>目标账号</span>
+          <select
+            value={selectedAccountEmail}
+            onChange={(event) => setSelectedAccount(event.target.value)}
+            disabled={busy}
+          >
+            {accounts.map((account) => (
+              <option key={`${account.line}-${account.email}`} value={account.email}>
+                {account.email}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
 
       <details className="react-advanced-settings">
         <summary>高级设置</summary>

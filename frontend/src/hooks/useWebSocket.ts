@@ -1,19 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-
-interface FetchProgress {
-  status: 'started' | 'progress' | 'completed' | 'error' | 'account_failed';
-  total: number;
-  completed: number;
-  failed: number;
-  account?: string;
-  messages?: number;
-  error?: string;
-}
+import type { FetchProgressEvent } from '../types';
 
 interface UseWebSocketFetchOptions {
-  onProgress?: (progress: FetchProgress) => void;
-  onComplete?: (result: any) => void;
+  onProgress?: (progress: FetchProgressEvent) => void;
+  onComplete?: (result: FetchProgressEvent) => void;
   onError?: (error: string) => void;
+}
+
+export function buildWebSocketUrl(protocol: string, host: string): string {
+  const websocketProtocol = protocol === 'https:' ? 'wss:' : 'ws:';
+  return `${websocketProtocol}//${host}/ws/fetch`;
 }
 
 export function useWebSocketFetch(options: UseWebSocketFetchOptions = {}) {
@@ -23,7 +19,9 @@ export function useWebSocketFetch(options: UseWebSocketFetchOptions = {}) {
   const [isFetching, setIsFetching] = useState(false);
 
   const connect = useCallback(() => {
-    const ws = new WebSocket(`ws://${window.location.host}/ws/fetch`);
+    const ws = new WebSocket(
+      buildWebSocketUrl(window.location.protocol, window.location.host),
+    );
     wsRef.current = ws;
 
     ws.onopen = () => {
@@ -31,7 +29,7 @@ export function useWebSocketFetch(options: UseWebSocketFetchOptions = {}) {
     };
 
     ws.onmessage = (event) => {
-      const data = JSON.parse(event.data);
+      const data = JSON.parse(event.data) as FetchProgressEvent;
       
       if (data.type === 'progress') {
         onProgress?.(data);

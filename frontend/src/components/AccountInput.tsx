@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useEffect } from 'react';
+import React, { useCallback, useEffect } from 'react';
 import { useAppStore } from '../stores/appStore';
 import { useAccounts } from '../hooks/useMail';
 
@@ -6,8 +6,12 @@ const normalizeAccountTargetEmail = (value: string): string =>
   value.trim().replace(/^mailto:/i, '').trim();
 
 export const AccountInput: React.FC = () => {
-  const [input, setInput] = useState('');
-  const { parseAccounts, busy } = useAccounts();
+  const {
+    accountText: input,
+    setAccountText: setInput,
+    parseAccounts,
+    busy,
+  } = useAccounts();
   const accountPrivacy = useAppStore((s) => s.accountPrivacy);
   const setAccountPrivacy = useAppStore((s) => s.setAccountPrivacy);
   const accounts = useAppStore((s) => s.accounts);
