@@ -7,6 +7,11 @@ export const MailReader: React.FC = () => {
   const messagesByAccount = useAppStore((s) => s.messagesByAccount);
   const activeAccountEmail = useAppStore((s) => s.activeAccountEmail);
   const selectedMessageKey = useAppStore((s) => s.selectedMessageKey);
+  const [copyState, setCopyState] = React.useState<'idle' | 'copied' | 'failed'>('idle');
+
+  React.useEffect(() => {
+    setCopyState('idle');
+  }, [selectedMessageKey]);
 
   const messages = React.useMemo(() => {
     if (activeAccountEmail) {
@@ -37,6 +42,15 @@ export const MailReader: React.FC = () => {
   const initial = senderInitial(mail.sender);
   const displayDate = formatMailDate(mail.sent_at);
 
+  const handleCopyVerificationCode = async () => {
+    try {
+      await navigator.clipboard.writeText(verification.code);
+      setCopyState('copied');
+    } catch {
+      setCopyState('failed');
+    }
+  };
+
   return (
     <article className="mail-detail">
       <div className="detail-header">
@@ -64,8 +78,16 @@ export const MailReader: React.FC = () => {
           </span>
         </div>
         {verification.code && (
-          <button type="button" className="button secondary">
-            复制验证码
+          <button
+            type="button"
+            className="button secondary"
+            onClick={handleCopyVerificationCode}
+          >
+            {copyState === 'copied'
+              ? '已复制'
+              : copyState === 'failed'
+                ? '复制失败'
+                : '复制验证码'}
           </button>
         )}
       </section>

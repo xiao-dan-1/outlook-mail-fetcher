@@ -31,13 +31,13 @@ const VERIFICATION_PROVIDERS: VerificationProvider[] = [
     keywords: [VERIFICATION_KEYWORD_PATTERN],
     codePatterns: [
       {
-        pattern: /(?!\d)(\d[\d\s-]{2,10}\d)(?!\d)/,
+        pattern: /(?<!\d)(\d[\d\s-]{2,10}\d)(?!\d)/,
         validator: /^\d{4,8}$/,
       },
     ],
     fallbackCodePatterns: [
       {
-        pattern: /(?!\d)(\d{4,8})(?!\d)/,
+        pattern: /(?<!\d)(\d{4,8})(?!\d)/,
         source: '正文数字',
         confidence: 'medium',
         validator: /^\d{4,8}$/,
