@@ -4,6 +4,17 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Docker 改为多阶段构建：Node.js 22 生成 React/PWA 资源，Python 3.11 镜像安装 FastAPI/Uvicorn 并以 `mail_receiver.fastapi_server` 作为生产入口。
+- CI 新增 React/Vitest、lint、生产构建和 FastAPI 集成测试，全新安装使用兼容的 React 18、Vite 6 依赖组合。
+
+### Fixed
+
+- 修复 FastAPI 静态资源根路径与 Vite `/assets` 不一致、服务依赖当前工作目录以及 PWA 清单引用缺失图标的问题。
+- 修复 React 账号输入未写入共享状态、选中账号范围未发送 `account`、WebSocket 只返回邮件数量以及 HTTPS 页面仍使用 `ws://` 的问题。
+- 修复 FastAPI 格式错误返回 500、WebSocket `message`/`error` 字段漂移、同步 IMAP 阻塞事件循环和 Vite 开发代理端口错误。
+
 ## [0.2.2] - 2026-07-28
 
 ### Added

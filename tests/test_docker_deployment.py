@@ -152,20 +152,35 @@ class DockerDeploymentTests(unittest.TestCase):
     def test_dockerfile_runs_web_ui_without_account_file(self) -> None:
         dockerfile = self.read_root_file("Dockerfile")
 
+        self.assertIn("ARG NODE_IMAGE=node:22-slim", dockerfile)
+        self.assertIn("FROM ${NODE_IMAGE} AS frontend-builder", dockerfile)
+        self.assertIn("COPY frontend/package.json frontend/package-lock.json", dockerfile)
+        self.assertIn("RUN npm ci", dockerfile)
+        self.assertIn("RUN npm run build", dockerfile)
         self.assertIn("ARG PYTHON_IMAGE=python:3.11-slim", dockerfile)
         self.assertIn("FROM ${PYTHON_IMAGE}", dockerfile)
         self.assertIn("python:3.11-slim", dockerfile)
         self.assertIn("WORKDIR /app", dockerfile)
+        self.assertIn("COPY requirements.txt", dockerfile)
+        self.assertIn("pip install --no-cache-dir -r requirements.txt", dockerfile)
+        self.assertIn("COPY --from=frontend-builder", dockerfile)
+        self.assertIn("/app/frontend/dist", dockerfile)
         self.assertIn("USER appuser", dockerfile)
         self.assertIn("EXPOSE 8765", dockerfile)
         self.assertIn("HEALTHCHECK", dockerfile)
-        self.assertIn('"mail_receiver.web"', dockerfile)
+        self.assertIn('"mail_receiver.fastapi_server"', dockerfile)
         self.assertIn('"--host"', dockerfile)
         self.assertIn('"0.0.0.0"', dockerfile)
         self.assertIn('"--port"', dockerfile)
         self.assertIn('"8765"', dockerfile)
         self.assertNotIn("--account-file", dockerfile)
         self.assertNotRegex(dockerfile, re.compile(r"order_\d+\.txt", re.IGNORECASE))
+
+    def test_dev_requirements_install_runtime_and_fastapi_test_client(self) -> None:
+        requirements = self.read_root_file("requirements-dev.txt")
+
+        self.assertIn("-r requirements.txt", requirements)
+        self.assertRegex(requirements, re.compile(r"^httpx==", re.MULTILINE))
 
     def test_compose_uses_prebuilt_ghcr_image_without_account_mount(self) -> None:
         compose = self.read_root_file("docker-compose.yml")
@@ -189,6 +204,7 @@ class DockerDeploymentTests(unittest.TestCase):
         self.assertIn("outlook-mail-fetcher:", override)
         self.assertIn("build:", override)
         self.assertIn("PYTHON_IMAGE: python:3.11-slim", override)
+        self.assertIn("NODE_IMAGE: node:22-slim", override)
         self.assertIn("image: outlook-mail-fetcher:local", override)
         self.assertNotIn("--account-file", override)
         self.assertNotIn("ACCOUNT_FILE", override)
@@ -250,9 +266,23 @@ class DockerDeploymentTests(unittest.TestCase):
         self.assertEqual(
             [step["run"] for step in test_job["steps"] if "run" in step],
             [
+                "npm ci",
+                "npm run test",
+                "npm run lint",
+                "npm run build",
+                "python -m pip install --disable-pip-version-check -r requirements-dev.txt",
                 "python -m unittest discover -s tests",
                 "node --test tests/*.test.js",
             ],
+        )
+        frontend_run_steps = [
+            step
+            for step in test_job["steps"]
+            if step.get("run", "").startswith("npm ")
+        ]
+        self.assertEqual(
+            [step.get("working-directory") for step in frontend_run_steps],
+            ["frontend", "frontend", "frontend", "frontend"],
         )
         self.assertEqual(build_job["needs"], "test")
         self.assertEqual(publish_job["needs"], "test")
@@ -350,6 +380,8 @@ class DockerDeploymentTests(unittest.TestCase):
             ".env",
             "order_*.txt",
             "tests/",
+            "frontend/node_modules/",
+            "frontend/dist/",
         ]
         for pattern in required_patterns:
             with self.subTest(pattern=pattern):

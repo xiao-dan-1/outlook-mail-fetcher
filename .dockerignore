@@ -15,3 +15,5 @@ mail.sqlite3
 order_*.txt
 docs/
 tests/
+frontend/node_modules/
+frontend/dist/
