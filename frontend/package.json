@@ -29,8 +29,8 @@
     "jsdom": "26.1.0",
     "oxlint": "1.71.0",
     "typescript": "6.0.2",
-    "vite": "6.3.5",
+    "vite": "6.4.3",
     "vite-plugin-pwa": "0.21.1",
-    "vitest": "3.2.4"
+    "vitest": "3.2.7"
   }
 }
