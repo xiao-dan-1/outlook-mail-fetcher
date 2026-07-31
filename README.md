@@ -121,7 +121,7 @@ python -m mail_receiver.cli fetch accounts.txt --account user@outlook.com --limi
 - 日志和界面只展示脱敏后的账号信息。
 
 ## Development
-当前版本：`0.2.2`。更新记录写在 [CHANGELOG.md](CHANGELOG.md)。发布前先将待发布提交合并到 `main`；测试通过后依次执行 `git push origin main`、`git tag -a v0.2.2 -m "Release v0.2.2"`、`git push origin v0.2.2`，GitHub Actions 会发布同名 GHCR 镜像。CLI 和兼容调试服务器仍只使用 Python 标准库；生产 Web 入口依赖 `requirements.txt` 中的 FastAPI 与 Uvicorn。CI 使用 Python 3.11 和 Node.js 22，并依次执行 React 测试、lint、生产构建、Python 测试和旧静态前端回归测试，测试通过后才构建或发布 Docker 镜像。
+当前版本：`0.2.3`。更新记录写在 [CHANGELOG.md](CHANGELOG.md)。发布前先将待发布提交合并到 `main`；测试通过后依次执行 `git push origin main`、`git tag -a v0.2.3 -m "Release v0.2.3"`、`git push origin v0.2.3`，GitHub Actions 会发布同名 GHCR 镜像。CLI 和兼容调试服务器仍只使用 Python 标准库；生产 Web 入口依赖 `requirements.txt` 中的 FastAPI 与 Uvicorn。CI 使用 Python 3.11 和 Node.js 22，并依次执行 React 测试、lint、生产构建、Python 测试和旧静态前端回归测试，测试通过后才构建或发布 Docker 镜像。
 
 ```powershell
 python -m pip install -r requirements-dev.txt

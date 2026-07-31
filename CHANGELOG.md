@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-08-01
+
 ### Changed
 
 - Docker 改为多阶段构建：Node.js 22 生成 React/PWA 资源，Python 3.11 镜像安装 FastAPI/Uvicorn 并以 `mail_receiver.fastapi_server` 作为生产入口。
