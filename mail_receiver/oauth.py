@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import json
+import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -68,3 +70,60 @@ def refresh_access_token(
         scope=data.get("scope"),
         token_type=data.get("token_type"),
     )
+
+
+# ── 进程内 access_token 缓存(线程安全) ─────────────────────────────
+# 收码服务被注册机按轮询间隔反复请求, 每次请求此前都重新 refresh token:
+#  1) 多花 ~200-500ms 的 OAuth 往返; 2) 高频 refresh 会放大 Microsoft 风控
+#  (AADSTS70000 abuse mode)。按 (client_id, refresh_token, scope) 缓存 access_token,
+#  过期前复用, 大幅降低 refresh 频率。
+_token_cache: dict[str, tuple[float, str]] = {}  # key -> (expiry_epoch, access_token)
+_token_cache_lock = threading.Lock()
+_TOKEN_CACHE_MAX = 1024
+_TOKEN_CACHE_SKEW = 30  # 提前 30s 视为过期, 避免边界竞态
+
+
+def _token_cache_key(account: Account, scope: str) -> str:
+    return f"{account.client_id}\x00{account.refresh_token}\x00{scope}"
+
+
+def get_cached_access_token(
+    account: Account,
+    *,
+    endpoint: str = TOKEN_ENDPOINT,
+    scope: str = DEFAULT_SCOPE,
+    timeout: int = 30,
+) -> OAuthToken:
+    """带进程内缓存的 access_token 获取(线程安全)。
+
+    缓存命中直接返回(避免重复 refresh); 未命中/过期则 refresh 后写入缓存。
+    """
+    key = _token_cache_key(account, scope)
+    now = time.time()
+    with _token_cache_lock:
+        entry = _token_cache.get(key)
+        if entry is not None and now < entry[0] - _TOKEN_CACHE_SKEW:
+            expiry, access_token = entry
+            return OAuthToken(
+                access_token=access_token,
+                expires_in=max(1, int(expiry - now)),
+                scope=scope,
+            )
+        _token_cache.pop(key, None)
+
+    token = refresh_access_token(account, endpoint=endpoint, scope=scope, timeout=timeout)
+    expires_in = getattr(token, "expires_in", None) or 3600
+    with _token_cache_lock:
+        _token_cache[key] = (now + expires_in, token.access_token)
+        if len(_token_cache) > _TOKEN_CACHE_MAX:
+            # 控制内存: 先清已过期, 仍超限则淘汰最早过期的若干条
+            expired = [k for k, (exp, _) in _token_cache.items() if exp <= now]
+            for k in expired:
+                _token_cache.pop(k, None)
+            if len(_token_cache) > _TOKEN_CACHE_MAX:
+                stale = sorted(
+                    _token_cache.items(), key=lambda kv: kv[1][0]
+                )[: len(_token_cache) // 4]
+                for k, _ in stale:
+                    _token_cache.pop(k, None)
+    return token

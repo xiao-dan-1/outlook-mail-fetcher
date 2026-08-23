@@ -23,7 +23,7 @@ from .message_parsing import (
     extract_body_text,
     message_has_to_recipient,
 )
-from .oauth import DEFAULT_SCOPE, TOKEN_ENDPOINT, refresh_access_token
+from .oauth import DEFAULT_SCOPE, TOKEN_ENDPOINT, get_cached_access_token
 
 
 LOGGER = logging.getLogger(__name__)
@@ -88,7 +88,7 @@ def check_account(
     imap_timeout: int | float | None = DEFAULT_IMAP_TIMEOUT,
     debug: bool = False,
 ) -> AccountCheckResult:
-    token = refresh_access_token(
+    token = get_cached_access_token(
         account,
         endpoint=token_endpoint,
         scope=scope,
@@ -149,7 +149,7 @@ def fetch_messages(
     token = _timed_stage(
         options.diagnostics,
         "oauth",
-        lambda: refresh_access_token(
+        lambda: get_cached_access_token(
             account,
             endpoint=options.token_endpoint,
             scope=options.scope,

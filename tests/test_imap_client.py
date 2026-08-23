@@ -373,12 +373,18 @@ class InstrumentedSocket:
 
 
 class FetchMessagesInstrumentedTests(unittest.TestCase):
+    def setUp(self) -> None:
+        # get_cached_access_token 有进程内缓存，测试间清空避免串号
+        from mail_receiver import oauth
+
+        oauth._token_cache.clear()
+
     def test_alias_check_authenticates_base_mailbox(self) -> None:
         target = "PleasantPackey4209+b@outlook.com"
         InstrumentedIMAP.reset(count=7)
 
         with patch(
-            "mail_receiver.imap_client.refresh_access_token",
+            "mail_receiver.oauth.refresh_access_token",
             return_value=SimpleNamespace(access_token="access-token"),
         ), patch("mail_receiver.imap_client.imaplib.IMAP4_SSL", InstrumentedIMAP):
             result = check_account(_account(target))
@@ -401,7 +407,7 @@ class FetchMessagesInstrumentedTests(unittest.TestCase):
         InstrumentedIMAP.messages = [("1", _raw_message_to("1", target))]
 
         with patch(
-            "mail_receiver.imap_client.refresh_access_token",
+            "mail_receiver.oauth.refresh_access_token",
             return_value=SimpleNamespace(access_token="access-token"),
         ), patch("mail_receiver.imap_client.imaplib.IMAP4_SSL", InstrumentedIMAP):
             records = fetch_messages(_account(target), limit=1)
@@ -438,7 +444,7 @@ class FetchMessagesInstrumentedTests(unittest.TestCase):
         ]
 
         with patch(
-            "mail_receiver.imap_client.refresh_access_token",
+            "mail_receiver.oauth.refresh_access_token",
             return_value=SimpleNamespace(access_token="access-token"),
         ), patch("mail_receiver.imap_client.imaplib.IMAP4_SSL", InstrumentedIMAP):
             records = fetch_messages(
@@ -476,7 +482,7 @@ class FetchMessagesInstrumentedTests(unittest.TestCase):
         ]
 
         with patch(
-            "mail_receiver.imap_client.refresh_access_token",
+            "mail_receiver.oauth.refresh_access_token",
             return_value=SimpleNamespace(access_token="access-token"),
         ), patch("mail_receiver.imap_client.imaplib.IMAP4_SSL", InstrumentedIMAP):
             records = fetch_messages(_account(target), limit=2)
@@ -499,7 +505,7 @@ class FetchMessagesInstrumentedTests(unittest.TestCase):
         InstrumentedIMAP.reset(count=0)
 
         with patch(
-            "mail_receiver.imap_client.refresh_access_token",
+            "mail_receiver.oauth.refresh_access_token",
             return_value=SimpleNamespace(access_token="access-token"),
         ), patch("mail_receiver.imap_client.imaplib.IMAP4_SSL", InstrumentedIMAP):
             fetch_messages(_account(), mailbox="INBOX", limit=1)
@@ -513,7 +519,7 @@ class FetchMessagesInstrumentedTests(unittest.TestCase):
         InstrumentedIMAP.reset(count=0)
 
         with patch(
-            "mail_receiver.imap_client.refresh_access_token",
+            "mail_receiver.oauth.refresh_access_token",
             return_value=SimpleNamespace(access_token="access-token"),
         ), patch("mail_receiver.imap_client.imaplib.IMAP4_SSL", InstrumentedIMAP):
             fetch_messages(_account(), mailbox="A&B", limit=1)
@@ -539,7 +545,7 @@ class FetchMessagesInstrumentedTests(unittest.TestCase):
             with self.subTest(mailbox=mailbox):
                 InstrumentedIMAP.reset(count=0)
                 with patch(
-                    "mail_receiver.imap_client.refresh_access_token",
+                    "mail_receiver.oauth.refresh_access_token",
                     return_value=SimpleNamespace(access_token="access-token"),
                 ), patch("mail_receiver.imap_client.imaplib.IMAP4_SSL", InstrumentedIMAP):
                     fetch_messages(_account(), mailbox=mailbox, limit=1)
@@ -553,7 +559,7 @@ class FetchMessagesInstrumentedTests(unittest.TestCase):
         InstrumentedIMAP.reset(count=0)
 
         with patch(
-            "mail_receiver.imap_client.refresh_access_token",
+            "mail_receiver.oauth.refresh_access_token",
             return_value=SimpleNamespace(access_token="access-token"),
         ), patch("mail_receiver.imap_client.imaplib.IMAP4_SSL", InstrumentedIMAP):
             fetch_messages(_account(), mailbox='Shared "Team"\\Inbox', limit=1)
@@ -574,7 +580,7 @@ class FetchMessagesInstrumentedTests(unittest.TestCase):
             with self.subTest(character_name=character_name):
                 InstrumentedIMAP.reset(count=0)
                 with patch(
-                    "mail_receiver.imap_client.refresh_access_token",
+                    "mail_receiver.oauth.refresh_access_token",
                     return_value=SimpleNamespace(access_token="access-token"),
                 ), patch("mail_receiver.imap_client.imaplib.IMAP4_SSL", InstrumentedIMAP):
                     with self.assertRaises(ImapReceiveError) as raised:
@@ -591,7 +597,7 @@ class FetchMessagesInstrumentedTests(unittest.TestCase):
         InstrumentedIMAP.reset(count=0)
 
         with patch(
-            "mail_receiver.imap_client.refresh_access_token",
+            "mail_receiver.oauth.refresh_access_token",
             return_value=SimpleNamespace(access_token="access-token"),
         ), patch("mail_receiver.imap_client.imaplib.IMAP4_SSL", InstrumentedIMAP):
             with self.assertRaises(ImapReceiveError) as raised:
@@ -608,7 +614,7 @@ class FetchMessagesInstrumentedTests(unittest.TestCase):
         InstrumentedIMAP.reset(count=1)
 
         with patch(
-            "mail_receiver.imap_client.refresh_access_token",
+            "mail_receiver.oauth.refresh_access_token",
             return_value=SimpleNamespace(access_token="access-token"),
         ), patch("mail_receiver.imap_client.imaplib.IMAP4_SSL", InstrumentedIMAP):
             records = fetch_messages(_account(), mailbox=mailbox, limit=1)
@@ -624,7 +630,7 @@ class FetchMessagesInstrumentedTests(unittest.TestCase):
         InstrumentedIMAP.reset(count=7)
 
         with patch(
-            "mail_receiver.imap_client.refresh_access_token",
+            "mail_receiver.oauth.refresh_access_token",
             return_value=SimpleNamespace(access_token="access-token"),
         ), patch("mail_receiver.imap_client.imaplib.IMAP4_SSL", InstrumentedIMAP):
             result = check_account(_account(), mailbox=mailbox)
@@ -641,7 +647,7 @@ class FetchMessagesInstrumentedTests(unittest.TestCase):
         InstrumentedIMAP.reset(count=0, select_status="NO")
 
         with patch(
-            "mail_receiver.imap_client.refresh_access_token",
+            "mail_receiver.oauth.refresh_access_token",
             return_value=SimpleNamespace(access_token="access-token"),
         ), patch("mail_receiver.imap_client.imaplib.IMAP4_SSL", InstrumentedIMAP):
             with self.assertRaises(ImapReceiveError) as raised:
@@ -661,7 +667,7 @@ class FetchMessagesInstrumentedTests(unittest.TestCase):
         InstrumentedIMAP.search_result = b"42 2 20 7"
 
         with patch(
-            "mail_receiver.imap_client.refresh_access_token",
+            "mail_receiver.oauth.refresh_access_token",
             return_value=SimpleNamespace(access_token="access-token"),
         ), patch("mail_receiver.imap_client.imaplib.IMAP4_SSL", InstrumentedIMAP):
             records = fetch_messages(_account(), limit=2)
@@ -681,7 +687,7 @@ class FetchMessagesInstrumentedTests(unittest.TestCase):
         InstrumentedIMAP.search_result = b"2 7 20 42 42"
 
         with patch(
-            "mail_receiver.imap_client.refresh_access_token",
+            "mail_receiver.oauth.refresh_access_token",
             return_value=SimpleNamespace(access_token="access-token"),
         ), patch("mail_receiver.imap_client.imaplib.IMAP4_SSL", InstrumentedIMAP):
             records = fetch_messages(_account(), limit=2)
@@ -701,7 +707,7 @@ class FetchMessagesInstrumentedTests(unittest.TestCase):
         InstrumentedIMAP.search_result = b"2 7 20 42 042"
 
         with patch(
-            "mail_receiver.imap_client.refresh_access_token",
+            "mail_receiver.oauth.refresh_access_token",
             return_value=SimpleNamespace(access_token="access-token"),
         ), patch("mail_receiver.imap_client.imaplib.IMAP4_SSL", InstrumentedIMAP):
             records = fetch_messages(_account(), limit=2)
@@ -720,7 +726,7 @@ class FetchMessagesInstrumentedTests(unittest.TestCase):
         ]
 
         with patch(
-            "mail_receiver.imap_client.refresh_access_token",
+            "mail_receiver.oauth.refresh_access_token",
             return_value=SimpleNamespace(access_token="access-token"),
         ), patch("mail_receiver.imap_client.imaplib.IMAP4_SSL", InstrumentedIMAP):
             records = fetch_messages(_account(), limit=2)
@@ -746,7 +752,7 @@ class FetchMessagesInstrumentedTests(unittest.TestCase):
         InstrumentedIMAP.expunge_uid_after_search = "30"
 
         with patch(
-            "mail_receiver.imap_client.refresh_access_token",
+            "mail_receiver.oauth.refresh_access_token",
             return_value=SimpleNamespace(access_token="access-token"),
         ), patch("mail_receiver.imap_client.imaplib.IMAP4_SSL", InstrumentedIMAP):
             records = fetch_messages(_account(), limit=2)
@@ -762,7 +768,7 @@ class FetchMessagesInstrumentedTests(unittest.TestCase):
         InstrumentedIMAP.reset(count=2, uidvalidity=b" 98765 ")
 
         with patch(
-            "mail_receiver.imap_client.refresh_access_token",
+            "mail_receiver.oauth.refresh_access_token",
             return_value=SimpleNamespace(access_token="access-token"),
         ), patch("mail_receiver.imap_client.imaplib.IMAP4_SSL", InstrumentedIMAP):
             records = fetch_messages(_account(), limit=2)
@@ -788,7 +794,7 @@ class FetchMessagesInstrumentedTests(unittest.TestCase):
                 ]
 
                 with patch(
-                    "mail_receiver.imap_client.refresh_access_token",
+                    "mail_receiver.oauth.refresh_access_token",
                     return_value=SimpleNamespace(access_token="access-token"),
                 ), patch("mail_receiver.imap_client.imaplib.IMAP4_SSL", InstrumentedIMAP):
                     records = fetch_messages(_account(), limit=2)
@@ -802,7 +808,7 @@ class FetchMessagesInstrumentedTests(unittest.TestCase):
         InstrumentedIMAP.response_error = OSError("UIDVALIDITY response unavailable")
 
         with patch(
-            "mail_receiver.imap_client.refresh_access_token",
+            "mail_receiver.oauth.refresh_access_token",
             return_value=SimpleNamespace(access_token="access-token"),
         ), patch("mail_receiver.imap_client.imaplib.IMAP4_SSL", InstrumentedIMAP):
             records = fetch_messages(_account(), limit=1)
@@ -813,7 +819,7 @@ class FetchMessagesInstrumentedTests(unittest.TestCase):
         InstrumentedIMAP.reset(count=1, uidvalidity=None, select_uidvalidity=b"24680")
 
         with patch(
-            "mail_receiver.imap_client.refresh_access_token",
+            "mail_receiver.oauth.refresh_access_token",
             return_value=SimpleNamespace(access_token="access-token"),
         ), patch("mail_receiver.imap_client.imaplib.IMAP4_SSL", InstrumentedIMAP):
             records = fetch_messages(_account(), limit=1)
@@ -824,7 +830,7 @@ class FetchMessagesInstrumentedTests(unittest.TestCase):
         InstrumentedIMAP.reset(count=1, uidvalidity=None, select_uidvalidity=None)
 
         with patch(
-            "mail_receiver.imap_client.refresh_access_token",
+            "mail_receiver.oauth.refresh_access_token",
             return_value=SimpleNamespace(access_token="access-token"),
         ), patch("mail_receiver.imap_client.imaplib.IMAP4_SSL", InstrumentedIMAP):
             with self.assertRaises(ImapReceiveError) as raised:
@@ -837,7 +843,7 @@ class FetchMessagesInstrumentedTests(unittest.TestCase):
         InstrumentedIMAP.reset(count=3)
 
         with patch(
-            "mail_receiver.imap_client.refresh_access_token",
+            "mail_receiver.oauth.refresh_access_token",
             return_value=SimpleNamespace(access_token="access-token"),
         ) as refresh_token, patch("mail_receiver.imap_client.imaplib.IMAP4_SSL", InstrumentedIMAP):
             records = fetch_messages(_account(), limit=0)
@@ -850,7 +856,7 @@ class FetchMessagesInstrumentedTests(unittest.TestCase):
         InstrumentedIMAP.reset(count=1)
 
         with patch(
-            "mail_receiver.imap_client.refresh_access_token",
+            "mail_receiver.oauth.refresh_access_token",
             return_value=SimpleNamespace(access_token="access-token"),
         ), patch("mail_receiver.imap_client.imaplib.IMAP4_SSL", InstrumentedIMAP):
             records = fetch_messages(_account(), limit=1, imap_timeout=12)
@@ -863,7 +869,7 @@ class FetchMessagesInstrumentedTests(unittest.TestCase):
         InstrumentedIMAP.reset(count=7)
 
         with patch(
-            "mail_receiver.imap_client.refresh_access_token",
+            "mail_receiver.oauth.refresh_access_token",
             return_value=SimpleNamespace(access_token="access-token"),
         ), patch("mail_receiver.imap_client.imaplib.IMAP4_SSL", InstrumentedIMAP):
             result = check_account(_account(), imap_timeout=9)
@@ -877,7 +883,7 @@ class FetchMessagesInstrumentedTests(unittest.TestCase):
         InstrumentedIMAP.select_error = TimeoutError("socket timed out")
 
         with patch(
-            "mail_receiver.imap_client.refresh_access_token",
+            "mail_receiver.oauth.refresh_access_token",
             return_value=SimpleNamespace(access_token="access-token"),
         ), patch("mail_receiver.imap_client.imaplib.IMAP4_SSL", InstrumentedIMAP):
             with self.assertRaises(ImapReceiveError) as raised:
@@ -890,7 +896,7 @@ class FetchMessagesInstrumentedTests(unittest.TestCase):
         InstrumentedIMAP.reset(count=1)
 
         with patch(
-            "mail_receiver.imap_client.refresh_access_token",
+            "mail_receiver.oauth.refresh_access_token",
             side_effect=RuntimeError("token failed"),
         ), patch("mail_receiver.imap_client.imaplib.IMAP4_SSL", InstrumentedIMAP):
             with self.assertRaises(RuntimeError):
@@ -902,7 +908,7 @@ class FetchMessagesInstrumentedTests(unittest.TestCase):
         InstrumentedIMAP.reset(count=1000)
 
         with patch(
-            "mail_receiver.imap_client.refresh_access_token",
+            "mail_receiver.oauth.refresh_access_token",
             return_value=SimpleNamespace(access_token="access-token"),
         ), patch("mail_receiver.imap_client.imaplib.IMAP4_SSL", InstrumentedIMAP):
             records = fetch_messages(_account(), limit=2)
@@ -924,7 +930,7 @@ class FetchMessagesInstrumentedTests(unittest.TestCase):
         InstrumentedIMAP.reset(count=1000)
 
         with patch(
-            "mail_receiver.imap_client.refresh_access_token",
+            "mail_receiver.oauth.refresh_access_token",
             return_value=SimpleNamespace(access_token="access-token"),
         ), patch("mail_receiver.imap_client.imaplib.IMAP4_SSL", InstrumentedIMAP):
             records = fetch_messages(_account(), limit=5, max_bytes=16384)
@@ -952,7 +958,7 @@ class FetchMessagesInstrumentedTests(unittest.TestCase):
         InstrumentedIMAP.messages = [("1", short_raw), ("2", long_raw)]
 
         with patch(
-            "mail_receiver.imap_client.refresh_access_token",
+            "mail_receiver.oauth.refresh_access_token",
             return_value=SimpleNamespace(access_token="access-token"),
         ), patch("mail_receiver.imap_client.imaplib.IMAP4_SSL", InstrumentedIMAP):
             records = fetch_messages(_account(), limit=2, max_bytes=max_bytes)
@@ -972,7 +978,7 @@ class FetchMessagesInstrumentedTests(unittest.TestCase):
         diagnostics = FetchDiagnostics()
 
         with patch(
-            "mail_receiver.imap_client.refresh_access_token",
+            "mail_receiver.oauth.refresh_access_token",
             return_value=SimpleNamespace(access_token="access-token"),
         ), patch("mail_receiver.imap_client.imaplib.IMAP4_SSL", InstrumentedIMAP):
             records = fetch_messages(_account(), limit=2, diagnostics=diagnostics)
@@ -992,7 +998,7 @@ class FetchMessagesInstrumentedTests(unittest.TestCase):
         diagnostics = FetchDiagnostics()
 
         with patch(
-            "mail_receiver.imap_client.refresh_access_token",
+            "mail_receiver.oauth.refresh_access_token",
             return_value=SimpleNamespace(access_token="access-token"),
         ), patch("mail_receiver.imap_client.imaplib.IMAP4_SSL", InstrumentedIMAP):
             with self.assertRaises(ImapReceiveError):
@@ -1006,7 +1012,7 @@ class FetchMessagesInstrumentedTests(unittest.TestCase):
         InstrumentedIMAP.reset(count=0)
 
         with patch(
-            "mail_receiver.imap_client.refresh_access_token",
+            "mail_receiver.oauth.refresh_access_token",
             return_value=SimpleNamespace(access_token="access-token"),
         ), patch("mail_receiver.imap_client.imaplib.IMAP4_SSL", InstrumentedIMAP):
             records = fetch_messages(_account(), limit=20)
@@ -1023,7 +1029,7 @@ class FetchMessagesInstrumentedTests(unittest.TestCase):
         InstrumentedIMAP.reset(count=2)
 
         with patch(
-            "mail_receiver.imap_client.refresh_access_token",
+            "mail_receiver.oauth.refresh_access_token",
             return_value=SimpleNamespace(access_token="access-token"),
         ), patch("mail_receiver.imap_client.imaplib.IMAP4_SSL", InstrumentedIMAP):
             records = fetch_messages(_account(), limit=10)
@@ -1039,7 +1045,7 @@ class FetchMessagesInstrumentedTests(unittest.TestCase):
         InstrumentedIMAP.search_status = "NO"
 
         with patch(
-            "mail_receiver.imap_client.refresh_access_token",
+            "mail_receiver.oauth.refresh_access_token",
             return_value=SimpleNamespace(access_token="access-token"),
         ), patch("mail_receiver.imap_client.imaplib.IMAP4_SSL", InstrumentedIMAP):
             with self.assertRaises(ImapReceiveError) as raised:
@@ -1055,7 +1061,7 @@ class FetchMessagesInstrumentedTests(unittest.TestCase):
         InstrumentedIMAP.search_error = OSError("search connection lost")
 
         with patch(
-            "mail_receiver.imap_client.refresh_access_token",
+            "mail_receiver.oauth.refresh_access_token",
             return_value=SimpleNamespace(access_token="access-token"),
         ), patch("mail_receiver.imap_client.imaplib.IMAP4_SSL", InstrumentedIMAP):
             with self.assertRaises(ImapReceiveError) as raised:
@@ -1069,7 +1075,7 @@ class FetchMessagesInstrumentedTests(unittest.TestCase):
         InstrumentedIMAP.fetch_status = "NO"
 
         with patch(
-            "mail_receiver.imap_client.refresh_access_token",
+            "mail_receiver.oauth.refresh_access_token",
             return_value=SimpleNamespace(access_token="access-token"),
         ), patch("mail_receiver.imap_client.imaplib.IMAP4_SSL", InstrumentedIMAP):
             with self.assertRaises(ImapReceiveError) as raised:
@@ -1083,7 +1089,7 @@ class FetchMessagesInstrumentedTests(unittest.TestCase):
         InstrumentedIMAP.fetch_error = OSError("fetch connection lost")
 
         with patch(
-            "mail_receiver.imap_client.refresh_access_token",
+            "mail_receiver.oauth.refresh_access_token",
             return_value=SimpleNamespace(access_token="access-token"),
         ), patch("mail_receiver.imap_client.imaplib.IMAP4_SSL", InstrumentedIMAP):
             with self.assertRaises(ImapReceiveError) as raised:
@@ -1097,7 +1103,7 @@ class FetchMessagesInstrumentedTests(unittest.TestCase):
         InstrumentedIMAP.malformed_sequences = {2}
 
         with patch(
-            "mail_receiver.imap_client.refresh_access_token",
+            "mail_receiver.oauth.refresh_access_token",
             return_value=SimpleNamespace(access_token="access-token"),
         ), patch("mail_receiver.imap_client.imaplib.IMAP4_SSL", InstrumentedIMAP):
             with self.assertRaises(ImapReceiveError) as raised:
@@ -1109,7 +1115,7 @@ class FetchMessagesInstrumentedTests(unittest.TestCase):
         InstrumentedIMAP.reset(count=2, select_status="NO")
 
         with patch(
-            "mail_receiver.imap_client.refresh_access_token",
+            "mail_receiver.oauth.refresh_access_token",
             return_value=SimpleNamespace(access_token="access-token"),
         ), patch("mail_receiver.imap_client.imaplib.IMAP4_SSL", InstrumentedIMAP):
             with self.assertRaises(ImapReceiveError) as raised:
@@ -1121,7 +1127,7 @@ class FetchMessagesInstrumentedTests(unittest.TestCase):
         InstrumentedIMAP.reset(count=1)
 
         with patch(
-            "mail_receiver.imap_client.refresh_access_token",
+            "mail_receiver.oauth.refresh_access_token",
             return_value=SimpleNamespace(access_token="access-token"),
         ), patch("mail_receiver.imap_client.imaplib.IMAP4_SSL", InstrumentedIMAP):
             fetch_messages(_account(), limit=1)
@@ -1135,7 +1141,7 @@ class FetchMessagesInstrumentedTests(unittest.TestCase):
         InstrumentedIMAP.reset(count=3)
 
         with patch(
-            "mail_receiver.imap_client.refresh_access_token",
+            "mail_receiver.oauth.refresh_access_token",
             return_value=SimpleNamespace(access_token="access-token"),
         ) as refresh_token, patch("mail_receiver.imap_client.imaplib.IMAP4_SSL", InstrumentedIMAP):
             records = fetch_messages(_account(), limit=-1)
