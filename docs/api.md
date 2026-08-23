@@ -287,6 +287,51 @@ mailto:PleasantPackey4209+b@outlook.com----password----client_id----refresh_toke
 
 `raw_message` 是为兼容现有调用方保留的 UTF-8 可读文本视图。无法按 UTF-8 解码的原始字节会替换为 `U+FFFD`，因此该字段可能有损。`raw_message_base64` 是权威、无损的 RFC822 字节表示；调用方应对它进行 Base64 解码来恢复服务器实际返回的原始字节，并结合 `raw_message_complete` 判断这些字节是否覆盖整封邮件。
 
+## POST /api/otp
+
+专用收码端点，接口对齐外部 XDAuv 收码服务，供自动化注册机直接替换。与通用 `/api/fetch` 的区别：
+
+- `filter_recipient` 默认 `false`（注册用 `+alias`，OTP 收件人是别名，按主号精确匹配会漏）；
+- `limit` 默认 `50`（一次拉最近一批邮件，交给调用方扫描 6 位验证码）；
+- 响应精简为 XDAuv 兼容结构，去掉 `uid`/`message_id`/`timings`/`raw_bytes` 等 Web 控制台专用字段。
+
+### Request
+
+```json
+{
+  "account_text": "user@outlook.com----password----client_id----refresh-token",
+  "mailbox": "INBOX",
+  "limit": 50,
+  "filter_recipient": false
+}
+```
+
+字段与共享字段一致；`filter_recipient`、`limit` 未传时分别回退到 `false`、`50`。
+
+### Response
+
+```json
+{
+  "rows": [
+    {
+      "email": "user@outlook.com",
+      "ok": true,
+      "stage": null,
+      "error": null
+    }
+  ],
+  "messages": [
+    {
+      "subject": "安全验证码 123456",
+      "body_preview": "您的验证码是 123456",
+      "sent_at": "2026-07-12T12:00:00+08:00"
+    }
+  ]
+}
+```
+
+失败账号会保留在 `rows` 中，`ok` 为 `false`，`stage` 见 `/api/check` 的阶段说明，`error` 为失败原因（如 `AADSTS70000` 表示账号处于服务滥用状态）。
+
 ## curl examples
 
 ### Parse pasted accounts

@@ -1241,6 +1241,58 @@ class WebServiceTests(unittest.TestCase):
             self.assertEqual(row["raw_bytes"], 0)
             self.assertEqual(row["message_count"], 0)
 
+    def test_otp_data_trims_response_to_xdauv_shape(self) -> None:
+        with TemporaryDirectory() as directory:
+            account_file = Path(directory) / "accounts.txt"
+            account_file.write_text(
+                "user@outlook.com----secret----client----refresh-token\n",
+                encoding="utf-8",
+            )
+            config = WebConfig(account_file=account_file)
+
+            result = web.otp_data({"mock": True, "limit": 1}, config)
+
+        self.assertEqual(set(result.keys()), {"rows", "messages"})
+        self.assertEqual(
+            set(result["rows"][0].keys()), {"email", "ok", "stage", "error"}
+        )
+        self.assertTrue(result["rows"][0]["ok"])
+        self.assertEqual(
+            set(result["messages"][0].keys()), {"subject", "body_preview", "sent_at"}
+        )
+
+    def test_otp_data_defaults_filter_recipient_false_and_limit_50(self) -> None:
+        seen_kwargs = {}
+
+        def fake_fetch(_account, **kwargs):
+            seen_kwargs.update(kwargs)
+            return []
+
+        with patch("mail_receiver.web.fetch_messages", side_effect=fake_fetch):
+            web.otp_data(
+                {"account_text": "user@outlook.com----secret----client----refresh-token"},
+                WebConfig(),
+            )
+
+        self.assertIs(seen_kwargs["filter_recipient"], False)
+        self.assertEqual(seen_kwargs["limit"], 50)
+
+    def test_otp_route_is_registered_over_http(self) -> None:
+        response = self.request_json(
+            "POST",
+            "/api/otp",
+            body=json.dumps(
+                {
+                    "account_text": "user@outlook.com----secret----client----refresh-token",
+                    "mock": True,
+                }
+            ).encode("utf-8"),
+        )
+
+        self.assertEqual(response[0], 200)
+        self.assertIn("rows", response[2])
+        self.assertIn("messages", response[2])
+
 
 if __name__ == "__main__":
     unittest.main()

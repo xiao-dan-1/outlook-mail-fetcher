@@ -252,6 +252,41 @@ def fetch_data(payload: dict[str, Any], config: WebConfig) -> dict[str, Any]:
     }
 
 
+def otp_data(payload: dict[str, Any], config: WebConfig) -> dict[str, Any]:
+    """专用收码端点 /api/otp：对齐外部 XDAuv 收码服务，供注册机直接替换。
+
+    与通用 /api/fetch 的差异：
+      - filter_recipient 默认 false：注册用 +alias，OTP 收件人是别名，按主号精确匹配会漏。
+      - limit 默认 50：一次拉最近一批邮件，交给调用方扫描 6 位验证码。
+      - 响应精简为 XDAuv 兼容结构，去掉 uid/message_id/timings/raw_bytes 等 Web 控制台专用字段。
+
+    复用 fetch_data 的完整 OAuth2+IMAP 拉取流程，仅做请求默认值 + 响应裁剪。
+    """
+    payload = dict(payload)
+    payload.setdefault("filter_recipient", False)
+    payload.setdefault("limit", 50)
+    result = fetch_data(payload, config)
+    return {
+        "rows": [
+            {
+                "email": row.get("email"),
+                "ok": row.get("ok"),
+                "stage": row.get("stage"),
+                "error": row.get("error"),
+            }
+            for row in result["rows"]
+        ],
+        "messages": [
+            {
+                "subject": msg.get("subject"),
+                "body_preview": msg.get("body_preview"),
+                "sent_at": msg.get("sent_at"),
+            }
+            for msg in result["messages"]
+        ],
+    }
+
+
 def fetch_diagnostics_to_dict(diagnostics: FetchDiagnostics) -> dict[str, Any]:
     return {
         "timings": dict(diagnostics.timings),
@@ -387,6 +422,7 @@ def create_handler(config: WebConfig) -> type[BaseHTTPRequestHandler]:
                 "/api/accounts": inspect_input_accounts_data,
                 "/api/check": check_accounts_data,
                 "/api/fetch": fetch_data,
+                "/api/otp": otp_data,
             }
             callback = routes.get(parsed.path)
             if callback is None:
