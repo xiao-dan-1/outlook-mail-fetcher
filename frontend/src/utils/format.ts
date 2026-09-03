@@ -17,8 +17,8 @@ export function normalizeReadableText(value: string): string {
     .trim();
 }
 
-export function formatMailDate(value: string): string {
-  const raw = value.trim();
+export function formatMailDate(value: string | null | undefined): string {
+  const raw = (value || '').trim();
   if (!raw) return '-';
   const normalized = raw.includes('T') ? raw : raw.replace(' ', 'T');
   const parsed = new Date(normalized);
@@ -75,4 +75,11 @@ export function firstReadableValue(...values: unknown[]): string {
     if (text) return text;
   }
   return '';
+}
+export function confidenceLabel(confidence: 'high' | 'medium' | 'none'): string {
+  switch (confidence) {
+    case 'high': return '高置信';
+    case 'medium': return '中置信';
+    default: return '未识别';
+  }
 }

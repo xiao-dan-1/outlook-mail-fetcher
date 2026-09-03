@@ -1,137 +1,28 @@
 # Outlook Mail Fetcher
 
-轻量级 Outlook 邮件拉取工具，支持 Web 控制台和 CLI。它通过 OAuth2 获取 access token，并使用 Outlook IMAP 拉取邮件，适合账号检查、邮件预览和本地调试。
+当前版本：`0.3.0`。这是默认绑定 loopback 的自托管 React/Vite + FastAPI Outlook fetch 与 OTP 应用。
 
-## Features
+## 功能与安全边界
 
-- Web 控制台：粘贴账号、拉取邮件、即时预览；高级设置可关闭“按收件人过滤”。
-- CLI：支持账号检查、模拟拉取、真实拉取、搜索和查看本地邮件。
-- OAuth2 + IMAP：通过 XOAUTH2 登录 Outlook IMAP。
-- 隐私友好：Web 结果只保存在当前浏览器会话内。
-- Docker 部署：默认使用 GHCR 预构建镜像。
+- 端点：`POST /api/accounts`、`POST /api/fetch`、`POST /api/otp`、`WS /ws/fetch`、`GET /healthz`。
+- 每个业务请求必须提供 `email----password----client_id----refresh_token`。password 仅为输入兼容字段，解析后立即丢弃，不认证、不持久化账号或邮件。
+- Microsoft OAuth/IMAP 目标、端口和超时由服务固定，请求不能覆盖。默认无内置鉴权且只监听本机；对外部署必须自行提供认证、TLS 和网络访问控制，不应直接暴露公网。
 
-## Account Format
-
-每行一个账号，格式为 `email----password----client_id----refresh_token`。
-
-第一字段是目标收件地址，也可以带可选的 `mailto:` 前缀，例如 `mailto:PleasantPackey4209+b@outlook.com----password----client_id----refresh_token`。带 `+tag` 的地址会使用去掉标签后的基础邮箱（例如 `PleasantPackey4209@outlook.com`）完成 OAuth2/IMAP 登录。Web 高级设置中的“按收件人过滤”默认开启，此时按完整目标地址精确匹配邮件的 `To` 收件人，`limit` 在过滤后计数；关闭后则直接返回基础邮箱中所选邮箱目录的最新 `limit` 封邮件。
-
-| 字段 | 说明 |
-| --- | --- |
-| `email` | 目标收件地址；支持可选 `mailto:` 前缀和 Outlook `+tag`。 |
-| `password` | 订单附带密码；IMAP 登录不直接使用。 |
-| `client_id` | Microsoft OAuth 应用 ID。 |
-| `refresh_token` | 用于换取 IMAP OAuth2 access token。 |
-
-## Quick Start
-
-### 容器启动
+## 快速开始
 
 ```powershell
-docker compose up -d
+python -m pip install -r requirements.txt
+Push-Location frontend; npm ci; npm run build; Pop-Location
+python -m mail_receiver.fastapi_server --host 127.0.0.1 --port 8765
 ```
 
-打开 `http://127.0.0.1:8765/`。
-
-### 本地启动
-
-```powershell
-python -m mail_receiver.web --host 127.0.0.1 --port 8765
-```
-
-如需默认账号文件：
-
-```powershell
-python -m mail_receiver.web --host 127.0.0.1 --port 8765 --account-file accounts.txt
-```
+开发时运行 `npm run dev`，Vite 代理 `/api` 与 `/ws`。`/api/fetch` 默认每账号 20 封、范围 `0..100`；`/api/otp` 默认 50 封且关闭收件人过滤；账号最多 256 个，`max_workers` 为 `1..16`（省略时最多 4），JSON 请求体最大 1 MiB，读取超时 5 秒。错误阶段为 `oauth`、`connect`、`auth`、`select`、`fetch` 或 `unknown`。
 
 ## Docker
 
-默认 GHCR 镜像：`ghcr.io/xiao-dan-1/outlook-mail-fetcher:latest`。
-
-修改端口只改左侧宿主机端口：
-
-```yaml
-ports:
-  - "9876:8765"
-```
-
-访问 `http://127.0.0.1:9876/`。
-
-常用命令：
-
 ```powershell
 docker compose up -d
-docker compose logs -f outlook-mail-fetcher
-docker compose down
-```
-
-### Update
-
-```powershell
 docker compose pull && docker compose up -d
-git pull
-docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
 ```
 
-第一行用于更新 GHCR 预构建镜像；后两行用于更新本地源码构建。本地构建默认使用 `python:3.11-slim`；如需替换基础镜像，修改 `docker-compose.build.yml` 中的 `PYTHON_IMAGE`。
-
-`mail_store.sqlite3` 是 CLI 默认用于持久化邮件的本地 SQLite 数据库；Docker Web 部署不读取也不写入它。
-
-## CLI
-
-检查账号格式：
-
-```powershell
-python -m mail_receiver.cli inspect-accounts accounts.txt
-```
-
-使用模拟邮件跑通流程：
-
-```powershell
-python -m mail_receiver.cli fetch accounts.txt --mock --limit 3
-python -m mail_receiver.cli search --query welcome
-python -m mail_receiver.cli show 1
-```
-
-真实拉取邮件并写入 SQLite：
-
-```powershell
-python -m mail_receiver.cli fetch accounts.txt --limit 10 --debug
-```
-
-只处理一个账号：
-
-```powershell
-python -m mail_receiver.cli fetch accounts.txt --account user@outlook.com --limit 1 --debug
-```
-
-常用参数如下，`--db` 和 `--debug` 可放在子命令前或后。`show <id> --raw`（即 `show --raw` 模式）直接输出原始字节，重定向无损且不追加换行。
-
-| 参数 | 说明 |
-| --- | --- |
-| `--mailbox INBOX` | 邮箱目录，默认 `INBOX`。 |
-| `--limit 20` | 每个账号最多拉取的邮件数。 |
-| `--account user@outlook.com` | 只处理指定目标收件地址；可带 `mailto:` 前缀。 |
-| `--mock` | 使用本地模拟邮件。 |
-| `--max-workers 4` | 多账号并发数，范围 `1..16`，默认最多并发 4 个账号。 |
-| `--db path\to\mail.sqlite3` | SQLite 数据库路径。 |
-| `--debug` | 输出详细日志。 |
-
-## Data and Privacy
-
-- Web 控制台不写入 SQLite、`localStorage` 或 `sessionStorage`。
-- Web 结果只保存在前端内存中；刷新页面会清空。
-- CLI `fetch` 会把邮件摘要、正文预览和原始 RFC822 保存到 SQLite。
-- 日志和界面只展示脱敏后的账号信息。
-
-## Development
-当前版本：`0.2.2`。更新记录写在 [CHANGELOG.md](CHANGELOG.md)。发布前先将待发布提交合并到 `main`；测试通过后依次执行 `git push origin main`、`git tag -a v0.2.2 -m "Release v0.2.2"`、`git push origin v0.2.2`，GitHub Actions 会发布同名 GHCR 镜像。应用运行时仍仅依赖 Python 标准库；本地 `unittest` discovery 检测到 Node.js 时会执行前端行为测试。CI 使用 Python 3.11 和 Node.js 22，测试通过后才构建或发布 Docker 镜像。
-
-```powershell
-python -m unittest discover -s tests
-```
-
-## License
-
-MIT License. See [MIT License](LICENSE).
+容器健康检查使用 `/healthz`。完整 API 见 [docs/api.md](docs/api.md) 和 [docs/api-usage.md](docs/api-usage.md)。更新记录见 [CHANGELOG.md](CHANGELOG.md)。许可为 [MIT](LICENSE)（[MIT License](LICENSE)）。

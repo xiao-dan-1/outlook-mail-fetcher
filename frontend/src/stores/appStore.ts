@@ -1,27 +1,11 @@
 import { create } from 'zustand';
-import type { Account, Message, AccountStatus, LogEntry, FetchScope, Theme, FetchResultRow } from '../types';
+import type { Account, Message, AccountStatus, LogEntry, FetchScope, Theme, FetchRun } from '../types';
+import { messageKey } from '../utils/messageIdentity';
 
 interface AppState {
-  // Config
-  config: {
-    version: string;
-    account_file: string | null;
-    defaults: {
-      mailbox: string;
-      limit: number;
-      imap_host: string;
-      imap_port: number;
-      imap_timeout: number;
-      token_endpoint: string;
-      token_timeout: number;
-      scope: string;
-    };
-  } | null;
-
   // Accounts
   accounts: Account[];
   accountText: string;
-  parsedText: string;
   accountPrivacy: boolean;
 
   // Messages
@@ -32,8 +16,7 @@ interface AppState {
 
   // Status
   accountStatus: Map<string, AccountStatus>;
-  failedRows: FetchResultRow[];
-  busy: boolean;
+  fetchRun: FetchRun;
 
   // UI
   fetchScope: FetchScope;
@@ -43,8 +26,7 @@ interface AppState {
   logDrawerOpen: boolean;
 
   // Actions
-  setConfig: (config: AppState['config']) => void;
-  setAccounts: (accounts: Account[], parsedText: string) => void;
+  setAccounts: (accounts: Account[], text: string) => void;
   setAccountText: (text: string) => void;
   setAccountPrivacy: (privacy: boolean) => void;
   addMessages: (accountEmail: string, messages: Message[]) => void;
@@ -53,10 +35,8 @@ interface AppState {
   setActiveAccount: (email: string) => void;
   setSelectedAccount: (email: string) => void;
   setAccountStatus: (email: string, status: AccountStatus) => void;
-  setFailedRows: (rows: FetchResultRow[]) => void;
-  addFailedRow: (row: FetchResultRow) => void;
-  removeFailedRow: (email: string) => void;
-  setBusy: (busy: boolean) => void;
+  beginFetch: (total: number) => void;
+  updateFetchRun: (run: Partial<FetchRun>) => void;
   setFetchScope: (scope: FetchScope) => void;
   setFilterRecipient: (filterRecipient: boolean) => void;
   toggleTheme: () => void;
@@ -68,37 +48,54 @@ interface AppState {
   resetAll: () => void;
 }
 
-const generateId = () => Math.random().toString(36).substring(2, 9);
+const THEME_STORAGE_KEY = 'mailReceiverTheme';
+
+function readStoredTheme(): Theme {
+  try {
+    return localStorage.getItem(THEME_STORAGE_KEY) === 'dark' ? 'dark' : 'light';
+  } catch {
+    return 'light';
+  }
+}
+
+function storeTheme(theme: Theme): void {
+  try {
+    localStorage.setItem(THEME_STORAGE_KEY, theme);
+  } catch {
+    // Theme state remains usable when browser storage is blocked.
+  }
+}
 
 export const useAppStore = create<AppState>((set) => ({
   // Initial state
-  config: null,
   accounts: [],
   accountText: '',
-  parsedText: '',
-  accountPrivacy: true,
+  accountPrivacy: false,
   messagesByAccount: new Map(),
   selectedMessageKey: null,
   activeAccountEmail: '',
   selectedAccountEmail: '',
   accountStatus: new Map(),
-  failedRows: [],
-  busy: false,
+  fetchRun: { status: 'idle', total: 0, completed: 0, failed: 0, fetched: 0 },
   fetchScope: 'selected',
   filterRecipient: true,
-  theme: (localStorage.getItem('mailReceiverTheme') as Theme) || 'light',
+  theme: readStoredTheme(),
   logs: [],
   logDrawerOpen: false,
 
   // Actions
-  setConfig: (config) => set({ config }),
-
-  setAccounts: (accounts, parsedText) => set({
+  setAccounts: (accounts, text) => set((state) => ({
     accounts,
-    parsedText,
-    accountStatus: new Map(),
-    failedRows: [],
-  }),
+    accountText: text,
+    selectedAccountEmail: accounts[0]?.email || '',
+    ...(state.fetchRun.status === 'running' ? {} : {
+      fetchRun: { status: 'idle', total: 0, completed: 0, failed: 0, fetched: 0 },
+      messagesByAccount: new Map(),
+      selectedMessageKey: null,
+      activeAccountEmail: '',
+      accountStatus: new Map(),
+    }),
+  })),
 
   setAccountText: (text) => set({ accountText: text }),
 
@@ -108,14 +105,27 @@ export const useAppStore = create<AppState>((set) => ({
     const newMap = new Map(state.messagesByAccount);
     const existing = newMap.get(accountEmail) || [];
     newMap.set(accountEmail, [...existing, ...messages]);
-    return { messagesByAccount: newMap };
+    return {
+      messagesByAccount: newMap,
+      selectedMessageKey: state.selectedMessageKey || (
+        messages[0] ? messageKey(messages[0]) : null
+      ),
+    };
   }),
 
   setMessagesByAccount: (messagesByAccount) => set({ messagesByAccount }),
 
   selectMessage: (key) => set({ selectedMessageKey: key }),
 
-  setActiveAccount: (email) => set({ activeAccountEmail: email }),
+  setActiveAccount: (email) => set((state) => {
+    const messages = email
+      ? state.messagesByAccount.get(email) || []
+      : Array.from(state.messagesByAccount.values()).flat();
+    return {
+      activeAccountEmail: email,
+      selectedMessageKey: messages[0] ? messageKey(messages[0]) : null,
+    };
+  }),
 
   setSelectedAccount: (email) => set({ selectedAccountEmail: email }),
 
@@ -125,17 +135,9 @@ export const useAppStore = create<AppState>((set) => ({
     return { accountStatus: newMap };
   }),
 
-  setFailedRows: (rows) => set({ failedRows: rows }),
+  beginFetch: (total) => set({ fetchRun: { status: 'running', total, completed: 0, failed: 0, fetched: 0 } }),
 
-  addFailedRow: (row) => set((state) => ({
-    failedRows: [...state.failedRows, row],
-  })),
-
-  removeFailedRow: (email) => set((state) => ({
-    failedRows: state.failedRows.filter((r) => r.email !== email),
-  })),
-
-  setBusy: (busy) => set({ busy }),
+  updateFetchRun: (run) => set((state) => ({ fetchRun: { ...state.fetchRun, ...run } })),
 
   setFetchScope: (scope) => set({ fetchScope: scope }),
 
@@ -143,12 +145,12 @@ export const useAppStore = create<AppState>((set) => ({
 
   toggleTheme: () => set((state) => {
     const next = state.theme === 'dark' ? 'light' : 'dark';
-    localStorage.setItem('mailReceiverTheme', next);
+    storeTheme(next);
     return { theme: next };
   }),
 
   setTheme: (theme) => {
-    localStorage.setItem('mailReceiverTheme', theme);
+    storeTheme(theme);
     set({ theme });
   },
 
@@ -165,20 +167,19 @@ export const useAppStore = create<AppState>((set) => ({
     selectedMessageKey: null,
     activeAccountEmail: '',
     accountStatus: new Map(),
-    failedRows: [],
+    fetchRun: { status: 'idle', total: 0, completed: 0, failed: 0, fetched: 0 },
   }),
 
   resetAll: () => set({
     accounts: [],
     accountText: '',
-    parsedText: '',
+    accountPrivacy: false,
     messagesByAccount: new Map(),
     selectedMessageKey: null,
     activeAccountEmail: '',
     selectedAccountEmail: '',
     accountStatus: new Map(),
-    failedRows: [],
-    busy: false,
+    fetchRun: { status: 'idle', total: 0, completed: 0, failed: 0, fetched: 0 },
     fetchScope: 'selected',
     filterRecipient: true,
     logs: [],

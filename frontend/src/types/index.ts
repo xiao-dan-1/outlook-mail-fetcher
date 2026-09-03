@@ -3,24 +3,12 @@
 export interface Account {
   line: number;
   email: string;
-  password: string;
-  client_id: string;
-  refresh_token: string;
 }
 
-export interface AppConfig {
+export interface HealthResponse {
   version: string;
-  account_file: string | null;
-  defaults: {
-    mailbox: string;
-    limit: number;
-    imap_host: string;
-    imap_port: number;
-    imap_timeout: number;
-    token_endpoint: string;
-    token_timeout: number;
-    scope: string;
-  };
+  status: string;
+  frontend: boolean;
 }
 
 export interface FetchOptions {
@@ -29,13 +17,37 @@ export interface FetchOptions {
   limit?: number;
   account?: string;
   filter_recipient?: boolean;
-  include_raw?: boolean;
-  imap_host?: string;
-  imap_port?: number;
-  imap_timeout?: number;
-  token_endpoint?: string;
-  token_timeout?: number;
-  scope?: string;
+}
+
+export type FetchProgressStatus =
+  | 'started'
+  | 'progress'
+  | 'completed'
+  | 'account_failed'
+  | 'error'
+  | 'cancelled';
+
+export interface FetchProgressEvent {
+  type?: 'progress';
+  job_id?: string;
+  status: FetchProgressStatus;
+  total: number;
+  completed: number;
+  failed: number;
+  account?: string;
+  fetched?: number;
+  messages?: Message[];
+  row?: FetchResultRow;
+  error?: string;
+}
+
+export interface FetchRun {
+  status: 'idle' | 'running' | 'completed' | 'error';
+  total: number;
+  completed: number;
+  failed: number;
+  fetched: number;
+  error?: string;
 }
 
 export interface Message {
@@ -44,15 +56,13 @@ export interface Message {
   mailbox: string;
   uid: string;
   uidvalidity: string;
-  message_id: string;
+  message_id: string | null;
   subject: string;
   sender: string;
   recipients: string;
-  sent_at: string;
+  sent_at: string | null;
   body_preview: string;
-  raw_message_complete: boolean;
-  raw_message?: string;
-  raw_message_base64?: string;
+  verification: VerificationCode;
 }
 
 export interface FetchResultRow {
@@ -66,15 +76,6 @@ export interface FetchResultRow {
   raw_bytes?: number;
   downloaded_bytes?: number;
   message_count?: number;
-}
-
-export interface FetchResponse {
-  account_file: string | null;
-  accounts: number;
-  fetched: number;
-  failed: number;
-  rows: FetchResultRow[];
-  messages: Message[];
 }
 
 export interface AccountStatus {
@@ -93,27 +94,8 @@ export interface VerificationCode {
   code: string;
   source: string;
   confidence: 'high' | 'medium' | 'none';
-  provider?: string;
-  providerLabel?: string;
-}
-
-export interface VerificationProvider {
-  id: string;
-  label: string;
-  priority: number;
-  source: string;
-  identityPatterns?: RegExp[];
-  keywords: RegExp[];
-  codePatterns: CodePattern[];
-  fallbackCodePatterns?: CodePattern[];
-}
-
-export interface CodePattern {
-  pattern: RegExp;
-  preserveSeparator?: boolean;
-  validator?: RegExp;
-  source?: string;
-  confidence?: string;
+  provider: string | null;
+  provider_label: string | null;
 }
 
 export interface LogEntry {

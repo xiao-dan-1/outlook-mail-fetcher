@@ -42,12 +42,9 @@ T = TypeVar("T")
 class ImapReceiveError(RuntimeError):
     """Raised when IMAP receiving fails."""
 
-
-@dataclass(frozen=True)
-class AccountCheckResult:
-    account_email: str
-    mailbox: str
-    message_count: int | None
+    def __init__(self, message: str, *, stage: str) -> None:
+        super().__init__(message)
+        self.stage = stage
 
 
 @dataclass(frozen=True)
@@ -74,38 +71,6 @@ class FetchOptions:
 
 def build_xoauth2_string(email: str, access_token: str) -> str:
     return f"user={email}\x01auth=Bearer {access_token}\x01\x01"
-
-
-def check_account(
-    account: Account,
-    *,
-    mailbox: str = "INBOX",
-    host: str = DEFAULT_IMAP_HOST,
-    port: int = DEFAULT_IMAP_PORT,
-    token_endpoint: str = TOKEN_ENDPOINT,
-    scope: str = DEFAULT_SCOPE,
-    token_timeout: int = 30,
-    imap_timeout: int | float | None = DEFAULT_IMAP_TIMEOUT,
-    debug: bool = False,
-) -> AccountCheckResult:
-    token = get_cached_access_token(
-        account,
-        endpoint=token_endpoint,
-        scope=scope,
-        timeout=token_timeout,
-    )
-    auth_string = build_xoauth2_string(account.login_email, token.access_token)
-
-    with _connect_imap(host, port, timeout=imap_timeout) as client:
-        if debug:
-            client.debug = 4
-        _authenticate_xoauth2(client, auth_string)
-        selection = _select_mailbox_info(client, mailbox)
-        return AccountCheckResult(
-            account_email=account.email,
-            mailbox=mailbox,
-            message_count=selection.message_count,
-        )
 
 
 def fetch_messages(
@@ -246,13 +211,22 @@ def _parse_select_count(data: Iterable[object]) -> int | None:
 def _select_mailbox_info(client: imaplib.IMAP4_SSL, mailbox: str) -> MailboxSelection:
     status, data = _select_mailbox(client, mailbox)
     if status != "OK":
-        raise ImapReceiveError(f"failed to select mailbox {mailbox!r}: {status}")
+        raise ImapReceiveError(
+            f"failed to select mailbox {mailbox!r}: {status}",
+            stage="select",
+        )
     message_count = _parse_select_count(data)
     if message_count is None:
-        raise ImapReceiveError(f"failed to read mailbox {mailbox!r} message count")
+        raise ImapReceiveError(
+            f"failed to read mailbox {mailbox!r} message count",
+            stage="select",
+        )
     uidvalidity = _read_uidvalidity(client, data)
     if uidvalidity is None:
-        raise ImapReceiveError(f"failed to read mailbox {mailbox!r} UIDVALIDITY")
+        raise ImapReceiveError(
+            f"failed to read mailbox {mailbox!r} UIDVALIDITY",
+            stage="select",
+        )
     return MailboxSelection(message_count=message_count, uidvalidity=uidvalidity)
 
 
@@ -384,9 +358,13 @@ def _search_message_uids(
     status, data = _imap_operation(
         "search message UIDs",
         lambda: client.uid(*search_args),
+        stage="fetch",
     )
     if status != "OK":
-        raise ImapReceiveError(f"failed to search message UIDs: {status}")
+        raise ImapReceiveError(
+            f"failed to search message UIDs: {status}",
+            stage="fetch",
+        )
 
     uid_values: set[int] = set()
     for item in data or []:
@@ -395,7 +373,10 @@ def _search_message_uids(
             continue
         for uid in item_bytes.split():
             if not uid.isdigit():
-                raise ImapReceiveError("IMAP UID SEARCH response included an invalid UID")
+                raise ImapReceiveError(
+                    "IMAP UID SEARCH response included an invalid UID",
+                    stage="fetch",
+                )
             uid_values.add(int(uid))
     return [str(uid) for uid in sorted(uid_values)]
 
@@ -409,9 +390,13 @@ def _fetch_message_payloads_by_uid(
     status, data = _imap_operation(
         f"fetch message UIDs {uid_set}",
         lambda: client.uid("FETCH", uid_set, message_parts),
+        stage="fetch",
     )
     if status != "OK":
-        raise ImapReceiveError(f"failed to fetch message UIDs {uid_set}: {status}")
+        raise ImapReceiveError(
+            f"failed to fetch message UIDs {uid_set}: {status}",
+            stage="fetch",
+        )
     is_partial = "BODY.PEEK[]<0." in message_parts.upper()
     return list(_iter_fetch_messages(data, is_partial=is_partial))
 
@@ -509,7 +494,11 @@ def _connect_imap(
             _set_socket_timeout(client, timeout)
             return client
 
-    client = _imap_operation(f"connect to {host}:{port}", connect)
+    client = _imap_operation(
+        f"connect to {host}:{port}",
+        connect,
+        stage="connect",
+    )
     _set_socket_timeout(client, timeout)
     return client
 
@@ -527,6 +516,7 @@ def _authenticate_xoauth2(client: imaplib.IMAP4_SSL, auth_string: str) -> None:
     _imap_operation(
         "authenticate with XOAUTH2",
         lambda: client.authenticate("XOAUTH2", lambda _: auth_string.encode("utf-8")),
+        stage="auth",
     )
 
 
@@ -541,19 +531,22 @@ def _select_mailbox(
     ):
         if forbidden_character in mailbox:
             raise ImapReceiveError(
-                f"mailbox {mailbox!r} contains forbidden {character_name} character"
+                f"mailbox {mailbox!r} contains forbidden {character_name} character",
+                stage="select",
             )
     try:
         encoded_mailbox = _encode_mailbox_modified_utf7(mailbox)
     except UnicodeEncodeError as exc:
         raise ImapReceiveError(
-            f"mailbox {mailbox!r} contains an unpaired Unicode surrogate"
+            f"mailbox {mailbox!r} contains an unpaired Unicode surrogate",
+            stage="select",
         ) from exc
     escaped_mailbox = encoded_mailbox.replace("\\", "\\\\").replace('"', '\\"')
     wire_mailbox = f'"{escaped_mailbox}"'.encode("ascii")
     return _imap_operation(
         f"select mailbox {mailbox!r}",
         lambda: client.select(wire_mailbox, readonly=True),
+        stage="select",
     )
 
 
@@ -584,13 +577,13 @@ def _encode_mailbox_modified_utf7(mailbox: str) -> str:
     return "".join(encoded_parts)
 
 
-def _imap_operation(description: str, operation: Callable[[], T]) -> T:
+def _imap_operation(description: str, operation: Callable[[], T], *, stage: str) -> T:
     try:
         return operation()
     except (TimeoutError, socket.timeout) as exc:
-        raise ImapReceiveError(f"{description} timed out") from exc
+        raise ImapReceiveError(f"{description} timed out", stage=stage) from exc
     except (imaplib.IMAP4.abort, imaplib.IMAP4.error, OSError) as exc:
-        raise ImapReceiveError(f"{description} failed: {exc}") from exc
+        raise ImapReceiveError(f"{description} failed: {exc}", stage=stage) from exc
 
 
 def _iter_fetch_messages(
@@ -638,7 +631,10 @@ def _parse_fetch_item(
     is_partial: bool = False,
 ) -> tuple[str, bytes, bool]:
     if len(item) < 2 or not isinstance(item[1], bytes):
-        raise ImapReceiveError("IMAP FETCH response item did not include message bytes")
+        raise ImapReceiveError(
+            "IMAP FETCH response item did not include message bytes",
+            stage="fetch",
+        )
 
     metadata_parts = []
     for value in (item[0], *trailer_metadata):
@@ -648,7 +644,10 @@ def _parse_fetch_item(
     metadata_bytes = b" ".join(metadata_parts)
     match = FETCH_UID_RE.search(metadata_bytes)
     if match is None:
-        raise ImapReceiveError("IMAP FETCH response item did not include UID")
+        raise ImapReceiveError(
+            "IMAP FETCH response item did not include UID",
+            stage="fetch",
+        )
     raw_message_complete = True
     if is_partial:
         size_match = RFC822_SIZE_RE.search(metadata_bytes)

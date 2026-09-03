@@ -1,6 +1,9 @@
 __pycache__/
 *.pyc
 *.sqlite3
+/test_email.txt
+/.playwright-cli/
+/output/
 *.db
 .env
 .env.*
@@ -8,4 +11,7 @@ order_*.txt
 .test-mail-store/
 .agents/
 .worktrees/
+.venv/
+venv/
+tmp/
 docs/superpowers/

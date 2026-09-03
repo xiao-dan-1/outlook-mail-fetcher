@@ -5,7 +5,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 import unittest
 
-from mail_receiver.web import payload_bool
+from mail_receiver.services import payload_bool
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -75,17 +75,6 @@ class ArchitectureTests(unittest.TestCase):
         self.assertEqual(len(loops), 1)
         self.assertIsInstance(loops[0], ast.While)
 
-    def test_batch_entrypoints_contain_no_loops(self) -> None:
-        entrypoints = (
-            (ROOT / "mail_receiver" / "web.py", "check_accounts_data"),
-            (ROOT / "mail_receiver" / "cli.py", "fetch"),
-        )
-
-        for path, function_name in entrypoints:
-            with self.subTest(path=path.name, function=function_name):
-                function = function_node(path, function_name)
-                self.assertEqual(loop_nodes(function), [])
-
     def test_imported_modules_records_base_and_imported_alias_modules(self) -> None:
         with NamedTemporaryFile(
             mode="w",
@@ -144,9 +133,7 @@ class ArchitectureTests(unittest.TestCase):
         public_types: set[str] = set()
         for module_name in (
             "mail_receiver.application",
-            "mail_receiver.mail_fetching",
             "mail_receiver.message_parsing",
-            "mail_receiver.repositories",
         ):
             module = importlib.import_module(module_name)
             public_types.update(
@@ -166,10 +153,7 @@ class ArchitectureTests(unittest.TestCase):
             "http.server",
             "imaplib",
             "sqlite3",
-            "mail_receiver.cli",
             "mail_receiver.imap_client",
-            "mail_receiver.storage",
-            "mail_receiver.web",
         }
 
         self.assertTrue(prohibited.isdisjoint(imports), imports & prohibited)
@@ -180,49 +164,18 @@ class ArchitectureTests(unittest.TestCase):
         self.assertNotIn("imaplib", imports)
         self.assertNotIn("mail_receiver.imap_client", imports)
 
-    def test_batch_entrypoints_compose_application_services(self) -> None:
-        entrypoints = (
-            (
-                ROOT / "mail_receiver" / "web.py",
-                "check_accounts_data",
-                "BatchCheckService",
-                "check_accounts",
-            ),
-            (
-                ROOT / "mail_receiver" / "cli.py",
-                "fetch",
-                "BatchFetchService",
-                "fetch_accounts",
-            ),
-        )
-
-        for path, function_name, expected_service, expected_method in entrypoints:
-            with self.subTest(path=path.name, function=function_name):
-                function = function_node(path, function_name)
-                called_names = {
-                    node.func.id
-                    for node in ast.walk(function)
-                    if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
-                }
-                called_attributes = {
-                    node.func.attr
-                    for node in ast.walk(function)
-                    if isinstance(node, ast.Call)
-                    and isinstance(node.func, ast.Attribute)
-                }
-                self.assertIn(expected_service, called_names)
-                self.assertIn(expected_method, called_attributes)
-
-    def test_fastapi_websocket_uses_strict_recipient_filter_option(self) -> None:
+    def test_web_adapters_use_shared_service_and_strict_payload_validation(self) -> None:
         source = (ROOT / "mail_receiver" / "fastapi_server.py").read_text(
             encoding="utf-8"
         )
-
-        self.assertIn(
-            'filter_recipient = payload_bool(data, "filter_recipient", True)',
-            source,
+        service_source = (ROOT / "mail_receiver" / "services.py").read_text(
+            encoding="utf-8"
         )
-        self.assertIn("filter_recipient=filter_recipient", source)
+
+        self.assertIn("MailService", source)
+        self.assertIn("service.prepare_fetch", source)
+        self.assertIn('filter_recipient = payload_bool(payload, "filter_recipient", True)', service_source)
+        self.assertNotIn("from .web import", source)
         with self.assertRaisesRegex(ValueError, "filter_recipient"):
             payload_bool({"filter_recipient": None}, "filter_recipient", True)
 

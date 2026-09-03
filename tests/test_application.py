@@ -5,12 +5,9 @@ from unittest.mock import patch
 
 from mail_receiver.accounts import Account
 from mail_receiver.application import (
-    AccountCheckOptions,
     AccountFetchOptions,
-    BatchCheckService,
     BatchFetchService,
     FetchDiagnostics,
-    MailboxCheck,
 )
 from mail_receiver.message_parsing import EmailRecord
 
@@ -18,7 +15,6 @@ from mail_receiver.message_parsing import EmailRecord
 def _account(email: str, line: int) -> Account:
     return Account(
         email=email,
-        password="password",
         client_id="client-id",
         refresh_token="refresh-token",
         source_line=line,
@@ -61,100 +57,23 @@ class FakeFetcher:
         return list(outcome)
 
 
-class FakeRepository:
-    def __init__(self) -> None:
-        self.saved_batches: list[list[EmailRecord]] = []
-
-    def save_many(self, records: list[EmailRecord]) -> int:
-        batch = list(records)
-        self.saved_batches.append(batch)
-        return len(batch)
-
-
-class FakeChecker:
-    def __init__(self, outcomes: dict[str, MailboxCheck | Exception]) -> None:
-        self.outcomes = outcomes
-        self.calls: list[str] = []
-
-    def check(self, account: Account, options: AccountCheckOptions) -> MailboxCheck:
-        self.calls.append(account.email)
-        outcome = self.outcomes[account.email]
-        if isinstance(outcome, Exception):
-            raise outcome
-        return outcome
-
-
-class BatchCheckServiceTests(unittest.TestCase):
-    def test_preserves_order_and_isolates_account_failures(self) -> None:
-        accounts = [
-            _account("first@outlook.com", 1),
-            _account("second@outlook.com", 2),
-            _account("third@outlook.com", 3),
-        ]
-        checker = FakeChecker(
-            {
-                accounts[0].email: MailboxCheck(mailbox="INBOX", message_count=4),
-                accounts[1].email: RuntimeError("authenticate with XOAUTH2 failed: NO"),
-                accounts[2].email: MailboxCheck(mailbox="Archive", message_count=7),
-            }
-        )
-
-        result = BatchCheckService(checker).check_accounts(
-            accounts,
-            AccountCheckOptions(mailbox="INBOX"),
-        )
-
-        self.assertEqual(checker.calls, [account.email for account in accounts])
-        self.assertEqual(
-            [row.account_email for row in result.account_results],
-            [account.email for account in accounts],
-        )
-        self.assertEqual([row.source_line for row in result.account_results], [1, 2, 3])
-        self.assertTrue(result.account_results[0].is_success)
-        self.assertFalse(result.account_results[1].is_success)
-        self.assertEqual(result.account_results[1].stage, "auth")
-        self.assertTrue(result.account_results[2].is_success)
-        self.assertEqual(result.ok_count, 2)
-        self.assertEqual(result.failed_count, 1)
-
-    def test_stop_on_error_does_not_check_later_accounts(self) -> None:
-        accounts = [
-            _account("first@outlook.com", 1),
-            _account("second@outlook.com", 2),
-            _account("third@outlook.com", 3),
-        ]
-        checker = FakeChecker(
-            {
-                accounts[0].email: MailboxCheck(mailbox="INBOX", message_count=1),
-                accounts[1].email: RuntimeError("connect to server failed"),
-                accounts[2].email: MailboxCheck(mailbox="INBOX", message_count=3),
-            }
-        )
-
-        result = BatchCheckService(checker).check_accounts(
-            accounts,
-            AccountCheckOptions(mailbox="INBOX"),
-            stop_on_error=True,
-        )
-
-        self.assertEqual(checker.calls, [accounts[0].email, accounts[1].email])
-        self.assertEqual(len(result.account_results), 2)
-        self.assertEqual(result.ok_count, 1)
-        self.assertEqual(result.failed_count, 1)
+class StagedError(RuntimeError):
+    def __init__(self, message: str, stage: str) -> None:
+        super().__init__(message)
+        self.stage = stage
 
 
 class BatchFetchServiceTests(unittest.TestCase):
     def test_result_exposes_only_safe_account_identity(self) -> None:
         account = Account(
             email="safe-boundary@outlook.com",
-            password="fake-password-not-for-output",
             client_id="fake-client-id-not-for-output",
             refresh_token="fake-refresh-token-not-for-output",
             source_line=9,
         )
 
         result = BatchFetchService(
-            FakeFetcher({account.email: []}),
+            FakeFetcher({account.email: []}).fetch,
             max_workers=1,
         ).fetch_accounts([account], AccountFetchOptions(limit=1)).account_results[0]
 
@@ -162,20 +81,18 @@ class BatchFetchServiceTests(unittest.TestCase):
         self.assertEqual(result.account_email, account.email)
         self.assertEqual(result.source_line, 9)
         representation = repr(result)
-        self.assertNotIn(account.password, representation)
         self.assertNotIn(account.client_id, representation)
         self.assertNotIn(account.refresh_token, representation)
 
     def test_zero_accounts_returns_empty_result_without_starting_executor(self) -> None:
         with patch("mail_receiver.application.ThreadPoolExecutor") as executor:
-            result = BatchFetchService(FakeFetcher({})).fetch_accounts(
+            result = BatchFetchService(FakeFetcher({}).fetch).fetch_accounts(
                 [],
                 AccountFetchOptions(limit=1),
             )
 
         self.assertEqual(result.account_results, [])
         self.assertEqual(result.total_fetched, 0)
-        self.assertEqual(result.total_saved, 0)
         self.assertEqual(result.failed_count, 0)
         executor.assert_not_called()
 
@@ -188,7 +105,7 @@ class BatchFetchServiceTests(unittest.TestCase):
                     account.email: RuntimeError(f"failure-{account.source_line}")
                     for account in accounts
                 }
-            ),
+            ).fetch,
             max_workers=2,
         ).fetch_accounts(accounts, AccountFetchOptions(limit=1))
 
@@ -217,98 +134,10 @@ class BatchFetchServiceTests(unittest.TestCase):
                     for index in range(1, account_count + 1)
                 ]
                 BatchFetchService(
-                    FakeFetcher({account.email: [] for account in accounts})
+                    FakeFetcher({account.email: [] for account in accounts}).fetch
                 ).fetch_accounts(accounts, AccountFetchOptions(limit=1))
 
         self.assertEqual(observed_worker_counts, [3, 4])
-
-    def test_persistence_failure_continues_to_later_success_when_not_stopping(self) -> None:
-        accounts = [_account("first@outlook.com", 1), _account("second@outlook.com", 2)]
-        save_calls: list[str] = []
-
-        class FirstSaveFailsRepository:
-            def save_many(self, records):
-                records = list(records)
-                save_calls.append(records[0].account_email)
-                if len(save_calls) == 1:
-                    raise RuntimeError("database is locked")
-                return len(records)
-
-        result = BatchFetchService(
-            FakeFetcher({account.email: [_record(account.email)] for account in accounts}),
-            repository=FirstSaveFailsRepository(),
-            max_workers=2,
-        ).fetch_accounts(
-            accounts,
-            AccountFetchOptions(limit=1),
-            stop_on_error=False,
-        )
-
-        self.assertEqual(save_calls, [account.email for account in accounts])
-        self.assertEqual(result.failed_count, 1)
-        self.assertEqual(result.account_results[1].saved_count, 1)
-
-    def test_sequential_stop_on_persistence_failure_preserves_fetched_messages(self) -> None:
-        accounts = [_account("first@outlook.com", 1), _account("second@outlook.com", 2)]
-        fetch_calls: list[str] = []
-
-        class RecordingFetcher:
-            def fetch(self, account, options, diagnostics):
-                fetch_calls.append(account.email)
-                return [_record(account.email)]
-
-        class FailingRepository:
-            def save_many(self, records):
-                raise RuntimeError("database is locked")
-
-        result = BatchFetchService(
-            RecordingFetcher(),
-            repository=FailingRepository(),
-            max_workers=1,
-        ).fetch_accounts(
-            accounts,
-            AccountFetchOptions(limit=1),
-            stop_on_error=True,
-        )
-
-        self.assertEqual(fetch_calls, ["first@outlook.com"])
-        self.assertEqual(len(result.account_results), 1)
-        self.assertEqual(len(result.account_results[0].messages), 1)
-        self.assertFalse(result.account_results[0].is_success)
-        self.assertEqual(result.account_results[0].stage, "storage")
-        self.assertEqual(result.total_fetched, 1)
-        self.assertEqual(result.total_saved, 0)
-
-    def test_concurrent_stop_on_persistence_failure_skips_later_saves(self) -> None:
-        accounts = [_account("first@outlook.com", 1), _account("second@outlook.com", 2)]
-        save_calls: list[str] = []
-
-        class SuccessfulFetcher:
-            def fetch(self, account, options, diagnostics):
-                return [_record(account.email)]
-
-        class FirstSaveFailsRepository:
-            def save_many(self, records):
-                records = list(records)
-                save_calls.append(records[0].account_email)
-                raise RuntimeError("database is locked")
-
-        result = BatchFetchService(
-            SuccessfulFetcher(),
-            repository=FirstSaveFailsRepository(),
-            max_workers=2,
-        ).fetch_accounts(
-            accounts,
-            AccountFetchOptions(limit=1),
-            stop_on_error=True,
-        )
-
-        self.assertEqual(save_calls, ["first@outlook.com"])
-        self.assertEqual(result.total_fetched, 2)
-        self.assertEqual(result.total_saved, 0)
-        self.assertEqual(result.failed_count, 2)
-        self.assertTrue(all(row.messages for row in result.account_results))
-        self.assertTrue(all(row.stage == "storage" for row in result.account_results))
 
     def test_fetches_multiple_accounts_on_overlapping_worker_threads(self) -> None:
         accounts = [_account("first@outlook.com", 1), _account("second@outlook.com", 2)]
@@ -323,7 +152,7 @@ class BatchFetchServiceTests(unittest.TestCase):
                 barrier.wait()
                 return [_record(account.email)]
 
-        result = BatchFetchService(BarrierFetcher()).fetch_accounts(
+        result = BatchFetchService(BarrierFetcher().fetch).fetch_accounts(
             accounts,
             AccountFetchOptions(limit=1),
         )
@@ -350,7 +179,7 @@ class BatchFetchServiceTests(unittest.TestCase):
                 if not second_completed.wait(timeout=2):
                     raise RuntimeError("second account did not complete concurrently")
 
-        result = BatchFetchService(OrderedFetcher(), max_workers=2).fetch_accounts(
+        result = BatchFetchService(OrderedFetcher().fetch, max_workers=2).fetch_accounts(
             accounts,
             AccountFetchOptions(limit=1),
         )
@@ -360,33 +189,6 @@ class BatchFetchServiceTests(unittest.TestCase):
             [row.account_email for row in result.account_results],
             ["first@outlook.com", "second@outlook.com"],
         )
-
-    def test_repository_writes_remain_on_calling_thread(self) -> None:
-        accounts = [_account("first@outlook.com", 1), _account("second@outlook.com", 2)]
-        caller_thread = threading.get_ident()
-        barrier = threading.Barrier(2, timeout=2)
-        fetch_threads: set[int] = set()
-        repository_threads: list[int] = []
-
-        class ThreadFetcher:
-            def fetch(self, account, options, diagnostics):
-                fetch_threads.add(threading.get_ident())
-                barrier.wait()
-                return [_record(account.email)]
-
-        class ThreadRepository(FakeRepository):
-            def save_many(self, records):
-                repository_threads.append(threading.get_ident())
-                return super().save_many(records)
-
-        BatchFetchService(
-            ThreadFetcher(),
-            repository=ThreadRepository(),
-            max_workers=2,
-        ).fetch_accounts(accounts, AccountFetchOptions(limit=1))
-
-        self.assertNotIn(caller_thread, fetch_threads)
-        self.assertEqual(repository_threads, [caller_thread, caller_thread])
 
     def test_stop_on_error_does_not_schedule_accounts_beyond_active_workers(self) -> None:
         accounts = [
@@ -412,7 +214,7 @@ class BatchFetchServiceTests(unittest.TestCase):
                     raise RuntimeError("imap failed")
                 return [_record(account.email)]
 
-        result = BatchFetchService(StoppingFetcher(), max_workers=2).fetch_accounts(
+        result = BatchFetchService(StoppingFetcher().fetch, max_workers=2).fetch_accounts(
             accounts,
             AccountFetchOptions(limit=1),
             stop_on_error=True,
@@ -430,18 +232,18 @@ class BatchFetchServiceTests(unittest.TestCase):
                 ValueError,
                 "max_workers must be between 1 and 16",
             ):
-                BatchFetchService(fetcher, max_workers=worker_count)
+                BatchFetchService(fetcher.fetch, max_workers=worker_count)
 
     def test_isolates_failures_and_preserves_account_order(self) -> None:
         accounts = [_account("first@outlook.com", 1), _account("second@outlook.com", 2)]
         fetcher = FakeFetcher(
             {
                 "first@outlook.com": [_record("first@outlook.com")],
-                "second@outlook.com": RuntimeError("authenticate with XOAUTH2 failed: NO"),
+                "second@outlook.com": StagedError("authenticate with XOAUTH2 failed: NO", "auth"),
             }
         )
 
-        result = BatchFetchService(fetcher).fetch_accounts(
+        result = BatchFetchService(fetcher.fetch).fetch_accounts(
             accounts,
             AccountFetchOptions(limit=1),
         )
@@ -466,23 +268,10 @@ class BatchFetchServiceTests(unittest.TestCase):
             }
         )
 
-        BatchFetchService(fetcher).fetch_accounts(accounts, AccountFetchOptions(limit=1))
+        BatchFetchService(fetcher.fetch).fetch_accounts(accounts, AccountFetchOptions(limit=1))
 
         self.assertEqual(len(fetcher.diagnostics), 2)
         self.assertIsNot(fetcher.diagnostics[0], fetcher.diagnostics[1])
-
-    def test_persists_successful_results_through_repository_port(self) -> None:
-        account = _account("user@outlook.com", 1)
-        repository = FakeRepository()
-
-        result = BatchFetchService(
-            FakeFetcher({account.email: [_record(account.email)]}),
-            repository=repository,
-        ).fetch_accounts([account], AccountFetchOptions(limit=1))
-
-        self.assertEqual(len(repository.saved_batches), 1)
-        self.assertEqual(repository.saved_batches[0][0].account_email, account.email)
-        self.assertEqual(result.account_results[0].saved_count, 1)
 
     def test_stop_on_error_does_not_start_later_accounts_in_sequential_service(self) -> None:
         accounts = [
@@ -505,7 +294,7 @@ class BatchFetchServiceTests(unittest.TestCase):
             }
         )
 
-        result = BatchFetchService(fetcher, max_workers=1).fetch_accounts(
+        result = BatchFetchService(fetcher.fetch, max_workers=1).fetch_accounts(
             accounts,
             AccountFetchOptions(limit=1),
             stop_on_error=True,

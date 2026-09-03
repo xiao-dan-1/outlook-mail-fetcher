@@ -1,4 +1,5 @@
 import React from 'react';
+import { Activity, ChevronDown, ChevronUp, Trash2 } from 'lucide-react';
 import { useAppStore } from '../stores/appStore';
 
 export const LogPanel: React.FC = () => {
@@ -6,6 +7,7 @@ export const LogPanel: React.FC = () => {
   const logDrawerOpen = useAppStore((s) => s.logDrawerOpen);
   const setLogDrawerOpen = useAppStore((s) => s.setLogDrawerOpen);
   const clearLogs = useAppStore((s) => s.clearLogs);
+  const hasLogs = logs.length > 0;
 
   const levelLabels: Record<string, string> = {
     info: '信息',
@@ -22,7 +24,7 @@ export const LogPanel: React.FC = () => {
   };
 
   return (
-    <section className={`panel run-log-panel log-drawer ${logDrawerOpen ? 'is-open' : 'is-collapsed'}`}>
+    <section className={`panel run-log-panel log-drawer ${logDrawerOpen ? 'is-open' : 'is-collapsed'} ${hasLogs ? 'has-logs' : 'no-logs'}`}>
       <div className="section-title">
         <div>
           <h2>运行日志</h2>
@@ -34,20 +36,25 @@ export const LogPanel: React.FC = () => {
             onClick={clearLogs}
             disabled={logs.length === 0}
           >
-            清空记录
+            <Trash2 className="icon" aria-hidden="true" />
+            <span>清空记录</span>
           </button>
           <button
             type="button"
             className="button ghost"
+            aria-label={logDrawerOpen ? '收起运行日志' : '展开运行日志'}
+            title={logDrawerOpen ? '收起运行日志' : '展开运行日志'}
             onClick={() => setLogDrawerOpen(!logDrawerOpen)}
           >
-            {logDrawerOpen ? '收起' : '展开'}
+            {logDrawerOpen ? <ChevronDown className="icon" aria-hidden="true" /> : <ChevronUp className="icon" aria-hidden="true" />}
+            <span>{logDrawerOpen ? '收起' : '展开'}</span>
           </button>
         </div>
       </div>
       <div className="activity-frame">
         <div className="activity-toolbar">
           <span className="activity-pulse" aria-hidden="true"></span>
+          <Activity className="icon" aria-hidden="true" />
           <strong>会话事件</strong>
           <small className="activity-hint">最新优先</small>
         </div>

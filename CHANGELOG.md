@@ -4,6 +4,26 @@
 
 ## [Unreleased]
 
+### Removed
+
+- 0.3.0 breaking：移除 CLI、SQLite 持久化、兼容入口、`/api/config`、`/api/check` 和服务端账号文件模式。
+- 移除前端验证码规则引擎；验证码统一由后端返回。
+
+### Changed
+
+- 生产 Web 链路统一为 React/Vite + FastAPI，Docker 在多阶段构建中生成并打包 `frontend/dist`。
+- HTTP 与 WebSocket 共享账号解析、参数校验、批量拉取和响应序列化服务；WebSocket 进度不再在事件循环中直接执行阻塞 IMAP 调用。
+- 删除旧的 `mail_receiver/static` 页面及专属测试，关键交互迁移到 React/Vitest 组件和 hook 测试。
+- Node/Python 依赖和基础镜像固定到精确版本或 digest；CI 在 PR、push、tag 和手动构建中都启动同一个待发布镜像，验证 HTTP、静态资源、mock 拉取和真实 WebSocket 后再按条件推送。
+- OAuth access token 缓存增加按键 single-flight，避免并发请求重复刷新同一 token。
+- 验证码提取统一由后端提供，HTTP、WebSocket 和 OTP 共用同一结果。
+- OAuth token 缓存键改为不可逆摘要，OAuth 错误响应统一限长并脱敏。
+
+### Fixed
+
+- 修复 React 账号输入未进入共享状态、开发代理端口错误、HTTPS 页面使用 `ws://` 和邮件结果未写入列表的问题。
+- 修复 UIDVALIDITY 变化时邮件选错、验证码规则漏掉连续数字、拉取中断后 busy 状态残留，以及移动端双列溢出、邮件行重叠和内部横向滚动。
+
 ## [0.2.2] - 2026-07-28
 
 ### Added
@@ -31,7 +51,7 @@
 
 ### Changed
 
-- 前端栈从内联静态页演进为独立 Vite SPA，并保留现有 stdlib Web/CLI 入口兼容路径。
+- 前端栈从内联静态页演进为独立 Vite SPA；CLI 保持兼容，Web 通过 FastAPI 生产入口提供。
 
 ## [0.1.4] - 2026-07-19
 

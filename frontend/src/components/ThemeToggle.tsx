@@ -1,20 +1,32 @@
 import React from 'react';
-import { useAppStore } from '../stores/appStore';
+import { Moon, Sun } from 'lucide-react';
+import { useTheme } from '../hooks/useMail';
 
 export const ThemeToggle: React.FC = () => {
-  const theme = useAppStore((s) => s.theme);
-  const toggleTheme = useAppStore((s) => s.toggleTheme);
+  const { theme, setTheme } = useTheme();
 
   return (
-    <button
-      type="button"
-      className="theme-toggle"
-      aria-label="切换浅色或深色主题"
-      aria-pressed={theme === 'dark'}
-      onClick={toggleTheme}
-    >
-      <span>{theme === 'dark' ? '深色' : '浅色'}</span>
-      <span>{theme === 'dark' ? '浅色' : '深色'}</span>
-    </button>
+    <div className="theme-toggle" role="group" aria-label="主题">
+      <button
+        type="button"
+        className={theme === 'light' ? 'is-active' : ''}
+        aria-label="浅色主题"
+        aria-pressed={theme === 'light'}
+        onClick={() => setTheme('light')}
+      >
+        <Sun className="icon" aria-hidden="true" />
+        <span>浅色</span>
+      </button>
+      <button
+        type="button"
+        className={theme === 'dark' ? 'is-active' : ''}
+        aria-label="深色主题"
+        aria-pressed={theme === 'dark'}
+        onClick={() => setTheme('dark')}
+      >
+        <Moon className="icon" aria-hidden="true" />
+        <span>深色</span>
+      </button>
+    </div>
   );
 };

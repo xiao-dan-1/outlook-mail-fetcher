@@ -10,16 +10,25 @@ from mail_receiver.imap_client import (
     _iter_fetch_messages,
     _parse_fetch_item,
     build_xoauth2_string,
-    check_account,
     email_record_from_message,
     extract_body_text,
     FetchDiagnostics,
     fetch_messages,
     ImapReceiveError,
+    _imap_operation,
 )
 
 
 class ImapClientTests(unittest.TestCase):
+    def test_imap_operation_preserves_explicit_stage(self) -> None:
+        with self.assertRaises(ImapReceiveError) as raised:
+            _imap_operation(
+                "authenticate with XOAUTH2",
+                lambda: (_ for _ in ()).throw(OSError("NO")),
+                stage="auth",
+            )
+        self.assertEqual(raised.exception.stage, "auth")
+
     def test_build_xoauth2_string(self) -> None:
         self.assertEqual(
             build_xoauth2_string("user@outlook.com", "token"),
@@ -209,7 +218,6 @@ class ImapClientTests(unittest.TestCase):
 def _account(email: str = "user@outlook.com") -> Account:
     return Account(
         email=email,
-        password="password",
         client_id="client-id",
         refresh_token="refresh-token",
         source_line=1,
@@ -378,28 +386,6 @@ class FetchMessagesInstrumentedTests(unittest.TestCase):
         from mail_receiver import oauth
 
         oauth._token_cache.clear()
-
-    def test_alias_check_authenticates_base_mailbox(self) -> None:
-        target = "PleasantPackey4209+b@outlook.com"
-        InstrumentedIMAP.reset(count=7)
-
-        with patch(
-            "mail_receiver.oauth.refresh_access_token",
-            return_value=SimpleNamespace(access_token="access-token"),
-        ), patch("mail_receiver.imap_client.imaplib.IMAP4_SSL", InstrumentedIMAP):
-            result = check_account(_account(target))
-
-        self.assertEqual(result.account_email, target)
-        self.assertEqual(result.message_count, 7)
-        self.assertEqual(
-            InstrumentedIMAP.instances[0].commands[0],
-            (
-                "AUTHENTICATE",
-                "XOAUTH2",
-                b"user=PleasantPackey4209@outlook.com\x01"
-                b"auth=Bearer access-token\x01\x01",
-            ),
-        )
 
     def test_alias_fetch_authenticates_base_mailbox_and_searches_target_to_header(self) -> None:
         target = "PleasantPackey4209+b@outlook.com"
@@ -620,23 +606,6 @@ class FetchMessagesInstrumentedTests(unittest.TestCase):
             records = fetch_messages(_account(), mailbox=mailbox, limit=1)
 
         self.assertEqual([record.mailbox for record in records], [mailbox])
-        self.assertIn(
-            ("SELECT", b'"&ZTZO9nux-"', True),
-            InstrumentedIMAP.instances[0].commands,
-        )
-
-    def test_check_account_preserves_logical_unicode_mailbox_on_result(self) -> None:
-        mailbox = "收件箱"
-        InstrumentedIMAP.reset(count=7)
-
-        with patch(
-            "mail_receiver.oauth.refresh_access_token",
-            return_value=SimpleNamespace(access_token="access-token"),
-        ), patch("mail_receiver.imap_client.imaplib.IMAP4_SSL", InstrumentedIMAP):
-            result = check_account(_account(), mailbox=mailbox)
-
-        self.assertEqual(result.mailbox, mailbox)
-        self.assertEqual(result.message_count, 7)
         self.assertIn(
             ("SELECT", b'"&ZTZO9nux-"', True),
             InstrumentedIMAP.instances[0].commands,
@@ -865,19 +834,6 @@ class FetchMessagesInstrumentedTests(unittest.TestCase):
         self.assertEqual(InstrumentedIMAP.instances[0].timeout, 12)
         self.assertEqual(InstrumentedIMAP.instances[0].sock.timeout, 12)
 
-    def test_check_account_applies_imap_timeout_to_connection_and_socket(self) -> None:
-        InstrumentedIMAP.reset(count=7)
-
-        with patch(
-            "mail_receiver.oauth.refresh_access_token",
-            return_value=SimpleNamespace(access_token="access-token"),
-        ), patch("mail_receiver.imap_client.imaplib.IMAP4_SSL", InstrumentedIMAP):
-            result = check_account(_account(), imap_timeout=9)
-
-        self.assertEqual(result.message_count, 7)
-        self.assertEqual(InstrumentedIMAP.instances[0].timeout, 9)
-        self.assertEqual(InstrumentedIMAP.instances[0].sock.timeout, 9)
-
     def test_fetch_messages_wraps_imap_operation_timeout(self) -> None:
         InstrumentedIMAP.reset(count=1)
         InstrumentedIMAP.select_error = TimeoutError("socket timed out")
@@ -891,6 +847,7 @@ class FetchMessagesInstrumentedTests(unittest.TestCase):
 
         self.assertIn("select mailbox", str(raised.exception))
         self.assertIn("timed out", str(raised.exception))
+        self.assertEqual(raised.exception.stage, "select")
 
     def test_token_failure_does_not_connect_to_imap(self) -> None:
         InstrumentedIMAP.reset(count=1)

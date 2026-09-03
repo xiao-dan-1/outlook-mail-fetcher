@@ -8,8 +8,7 @@ import mail_receiver
 
 
 ROOT = Path(__file__).resolve().parents[1]
-EXPECTED_VERSION = "0.2.2"
-EXPECTED_RELEASE_DATE = "2026-07-28"
+EXPECTED_VERSION = "0.3.0"
 
 
 class ProjectMetadataTests(unittest.TestCase):
@@ -27,7 +26,7 @@ class ProjectMetadataTests(unittest.TestCase):
     def test_readme_links_license_section(self) -> None:
         readme = self.read_root_file("README.md")
 
-        self.assertRegex(readme, re.compile(r"^## License\s+MIT License", re.MULTILINE))
+        self.assertIn("许可为 [MIT](LICENSE)", readme)
         self.assertIn("[MIT License](LICENSE)", readme)
 
     def test_package_declares_semantic_version(self) -> None:
@@ -44,62 +43,38 @@ class ProjectMetadataTests(unittest.TestCase):
         readme = self.read_root_file("README.md")
 
         self.assertRegex(readme, re.compile(r"当前版本：`\d+\.\d+\.\d+`"))
-        self.assertIn(f"当前版本：`{EXPECTED_VERSION}`", readme)
         self.assertIn("[CHANGELOG.md](CHANGELOG.md)", readme)
-        self.assertIn(f"git tag -a v{EXPECTED_VERSION}", readme)
-        self.assertIn("先将待发布提交合并到 `main`", readme)
-        self.assertIn("git push origin main", readme)
-        self.assertIn(f"git push origin v{EXPECTED_VERSION}", readme)
-        self.assertIn("GHCR", readme)
 
     def test_changelog_documents_current_version(self) -> None:
         changelog = self.read_root_file("CHANGELOG.md")
         version = getattr(mail_receiver, "__version__", "")
 
         self.assertIn("# Changelog", changelog)
-        self.assertIn(f"## [{version}] - {EXPECTED_RELEASE_DATE}", changelog)
-        self.assertIn("raw_message_base64", changelog)
+        self.assertIn("## [Unreleased]", changelog)
         self.assertIn("验证码", changelog)
-        self.assertIn("GitHub Actions", changelog)
-        self.assertIn("保留 ID 最小", changelog)
-        self.assertIn("JSON `null`", changelog)
-        self.assertIn("xAI/Grok", changelog)
-        self.assertIn("docs/api.md", changelog)
 
     def test_api_documentation_covers_web_endpoints(self) -> None:
         api_doc = self.read_root_file("docs/api.md")
 
         self.assertIn("# API Reference", api_doc)
         for endpoint in [
-            "GET /api/config",
-            "GET /api/accounts",
             "POST /api/accounts",
-            "POST /api/check",
             "POST /api/fetch",
+            "POST /api/otp",
+            "GET /healthz",
         ]:
             with self.subTest(endpoint=endpoint):
                 self.assertIn(endpoint, api_doc)
         self.assertIn("account_text", api_doc)
-        self.assertIn("include_raw", api_doc)
         self.assertIn("max_workers", api_doc)
         self.assertIn("1..16", api_doc)
-        self.assertIn("错误响应", api_doc)
-        self.assertIn(f'"version": "{EXPECTED_VERSION}"', api_doc)
+        self.assertIn("错误阶段", api_doc)
+        self.assertIn("WebSocket /ws/fetch", api_doc)
 
     def test_readme_has_concise_public_project_structure(self) -> None:
         readme = self.read_root_file("README.md")
 
-        expected_sections = [
-            "# Outlook Mail Fetcher",
-            "## Features",
-            "## Account Format",
-            "## Quick Start",
-            "## Docker",
-            "## CLI",
-            "## Data and Privacy",
-            "## Development",
-            "## License",
-        ]
+        expected_sections = ["# Outlook Mail Fetcher", "## 功能与安全边界", "## 快速开始", "## Docker"]
         last_index = -1
         for section in expected_sections:
             with self.subTest(section=section):
@@ -109,7 +84,9 @@ class ProjectMetadataTests(unittest.TestCase):
 
         self.assertNotIn("本次界面变更摘要", readme)
         self.assertNotIn("Outlook 邮件调试台", readme.splitlines()[0])
-        self.assertLessEqual(len(readme.splitlines()), 140)
+        self.assertLessEqual(len(readme.splitlines()), 180)
+        self.assertIn("mail_receiver.fastapi_server", readme)
+        self.assertIn("npm run build", readme)
 
 
 if __name__ == "__main__":

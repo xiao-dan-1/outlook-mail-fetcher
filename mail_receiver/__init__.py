@@ -1,15 +1,13 @@
-"""Outlook mail receiving and local search helpers."""
+"""Self-hosted Outlook fetch and OTP service."""
 
-__version__ = "0.2.2"
+__version__ = "0.3.0"
 
 __all__ = [
     "__version__",
     "accounts",
     "application",
     "imap_client",
-    "mail_fetching",
     "message_parsing",
     "oauth",
-    "repositories",
-    "storage",
+    "services",
 ]

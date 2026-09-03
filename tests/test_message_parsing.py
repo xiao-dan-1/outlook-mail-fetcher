@@ -8,10 +8,94 @@ from mail_receiver.message_parsing import (
     email_record_from_message,
     extract_body_text,
     message_has_to_recipient,
+    EmailRecord,
+    extract_verification_code,
+    VerificationCode,
 )
 
 
 class MessageParsingTests(unittest.TestCase):
+    def _code(
+        self,
+        subject: str,
+        body: str,
+        sender: str = "sender@example.com",
+        recipients: str = "user@example.com",
+    ) -> VerificationCode:
+        return extract_verification_code(
+            EmailRecord(
+                account_email="user@example.com",
+                mailbox="INBOX",
+                uid="1",
+                uidvalidity="1",
+                message_id=None,
+                subject=subject,
+                sender=sender,
+                recipients=recipients,
+                sent_at=None,
+                body_preview=body,
+                raw_message=b"",
+                raw_message_complete=True,
+            )
+        )
+
+    def test_empty_content(self) -> None:
+        result = self._code("", "")
+        self.assertEqual(result.code, "")
+        self.assertEqual(result.source, "未找到可读内容")
+        self.assertEqual(result.confidence, "none")
+
+    def test_keyword_numeric_code(self) -> None:
+        result = self._code("Verification code", "Use 123456")
+        self.assertEqual(result.code, "123456")
+        self.assertEqual(result.source, "关键词附近")
+        self.assertEqual(result.confidence, "high")
+
+    def test_address_digits_are_ignored(self) -> None:
+        self.assertEqual(
+            self._code(
+                "Notice",
+                "Nothing useful",
+                "sender123456@example.com",
+                "recipient123456@example.com",
+            ).code,
+            "",
+        )
+
+    def test_xai_three_three_code_preserves_separator(self) -> None:
+        self.assertEqual(
+            self._code(
+                "xAI verification code", "AB1- CD2", "noreply@x.ai"
+            ).code,
+            "AB1-CD2",
+        )
+
+    def test_xai_keyword_code_accepts_non_three_three_format(self) -> None:
+        self.assertEqual(
+            self._code(
+                "xAI verification code", ": ABCDEFGH", "noreply@x.ai"
+            ).code,
+            "ABCDEFGH",
+        )
+
+    def test_code_before_keyword(self) -> None:
+        result = self._code("123456 verification code", "")
+        self.assertEqual(result.code, "123456")
+        self.assertEqual(result.source, "关键词附近")
+        self.assertEqual(result.confidence, "high")
+
+    def test_body_fallback(self) -> None:
+        result = self._code("Notice", "Your number is 987654")
+        self.assertEqual(result.code, "987654")
+        self.assertEqual(result.source, "正文数字")
+        self.assertEqual(result.confidence, "medium")
+
+    def test_unrecognized_content(self) -> None:
+        result = self._code("Notice", "Nothing useful")
+        self.assertEqual(result.code, "")
+        self.assertEqual(result.source, "未识别验证码")
+        self.assertEqual(result.confidence, "none")
+
     def test_to_recipient_matching_uses_exact_case_insensitive_addresses(self) -> None:
         raw = (
             b'To: Example User <other@example.com>, '

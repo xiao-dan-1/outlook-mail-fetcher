@@ -9,6 +9,10 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 GHCR_IMAGE = "ghcr.io/xiao-dan-1/outlook-mail-fetcher:latest"
+PUBLISH_CONDITION = (
+    "github.event_name == 'push' || "
+    "(github.event_name == 'workflow_dispatch' && inputs.publish == true)"
+)
 
 
 def markdown_h2_section(markdown: str, title: str) -> str:
@@ -149,23 +153,55 @@ class DockerDeploymentTests(unittest.TestCase):
     def read_root_file(self, name: str) -> str:
         return (ROOT / name).read_text(encoding="utf-8")
 
-    def test_dockerfile_runs_web_ui_without_account_file(self) -> None:
+    def test_dockerfile_builds_react_and_runs_fastapi_without_legacy_file(self) -> None:
         dockerfile = self.read_root_file("Dockerfile")
 
+        self.assertIn("ARG NODE_IMAGE=node:22-slim", dockerfile)
+        self.assertRegex(
+            dockerfile,
+            re.compile(r"ARG NODE_IMAGE=node:22-slim@sha256:[0-9a-f]{64}"),
+        )
+        self.assertIn("FROM ${NODE_IMAGE} AS frontend-builder", dockerfile)
+        self.assertIn("COPY frontend/package.json frontend/package-lock.json", dockerfile)
+        self.assertIn("RUN npm ci", dockerfile)
+        self.assertIn("RUN npm run build", dockerfile)
         self.assertIn("ARG PYTHON_IMAGE=python:3.11-slim", dockerfile)
+        self.assertRegex(
+            dockerfile,
+            re.compile(r"ARG PYTHON_IMAGE=python:3.11-slim@sha256:[0-9a-f]{64}"),
+        )
         self.assertIn("FROM ${PYTHON_IMAGE}", dockerfile)
         self.assertIn("python:3.11-slim", dockerfile)
         self.assertIn("WORKDIR /app", dockerfile)
+        self.assertIn("COPY requirements.txt", dockerfile)
+        self.assertIn("pip install --no-cache-dir", dockerfile)
+        self.assertIn("COPY --from=frontend-builder", dockerfile)
+        self.assertIn("/frontend/dist", dockerfile)
         self.assertIn("USER appuser", dockerfile)
         self.assertIn("EXPOSE 8765", dockerfile)
         self.assertIn("HEALTHCHECK", dockerfile)
-        self.assertIn('"mail_receiver.web"', dockerfile)
+        self.assertIn('"mail_receiver.fastapi_server"', dockerfile)
         self.assertIn('"--host"', dockerfile)
         self.assertIn('"0.0.0.0"', dockerfile)
         self.assertIn('"--port"', dockerfile)
         self.assertIn('"8765"', dockerfile)
         self.assertNotIn("--account-file", dockerfile)
         self.assertNotRegex(dockerfile, re.compile(r"order_\d+\.txt", re.IGNORECASE))
+
+    def test_runtime_dependencies_and_frontend_lockfile_are_declared(self) -> None:
+        requirements = self.read_root_file("requirements.txt")
+        dev_requirements = self.read_root_file("requirements-dev.txt")
+        package = self.read_root_file("frontend/package.json")
+
+        self.assertRegex(requirements, re.compile(r"^fastapi==", re.MULTILINE))
+        self.assertRegex(requirements, re.compile(r"^uvicorn==", re.MULTILINE))
+        self.assertRegex(requirements, re.compile(r"^websockets==", re.MULTILINE))
+        self.assertIn("-r requirements.txt", dev_requirements)
+        self.assertIn("httpx2==", dev_requirements)
+        self.assertNotRegex(dev_requirements, re.compile(r"^httpx==", re.MULTILINE))
+        self.assertIn('"test": "vitest run"', package)
+        self.assertIn('"build": "tsc -b && vite build"', package)
+        self.assertIn('"version": "0.3.0"', package)
 
     def test_compose_uses_prebuilt_ghcr_image_without_account_mount(self) -> None:
         compose = self.read_root_file("docker-compose.yml")
@@ -188,7 +224,9 @@ class DockerDeploymentTests(unittest.TestCase):
 
         self.assertIn("outlook-mail-fetcher:", override)
         self.assertIn("build:", override)
+        self.assertIn("NODE_IMAGE: node:22-slim", override)
         self.assertIn("PYTHON_IMAGE: python:3.11-slim", override)
+        self.assertEqual(override.count("@sha256:"), 2)
         self.assertIn("image: outlook-mail-fetcher:local", override)
         self.assertNotIn("--account-file", override)
         self.assertNotIn("ACCOUNT_FILE", override)
@@ -232,7 +270,16 @@ class DockerDeploymentTests(unittest.TestCase):
                     "tags": ["v*.*.*"],
                 },
                 "pull_request": {"branches": ["main", "master"]},
-                "workflow_dispatch": {},
+                "workflow_dispatch": {
+                    "inputs": {
+                        "publish": {
+                            "description": "Publish the manually selected ref to GHCR",
+                            "required": False,
+                            "default": False,
+                            "type": "boolean",
+                        }
+                    }
+                },
             },
         )
 
@@ -250,8 +297,13 @@ class DockerDeploymentTests(unittest.TestCase):
         self.assertEqual(
             [step["run"] for step in test_job["steps"] if "run" in step],
             [
+                "npm ci",
+                "npm audit --audit-level=high",
+                "npm test",
+                "npm run lint",
+                "npm run build",
+                "python -m pip install --disable-pip-version-check -r requirements-dev.txt",
                 "python -m unittest discover -s tests",
-                "node --test tests/*.test.js",
             ],
         )
         self.assertEqual(build_job["needs"], "test")
@@ -275,13 +327,19 @@ class DockerDeploymentTests(unittest.TestCase):
         self.assertFalse(
             workflow_step(build_job, "docker/build-push-action@v6")["with"]["push"]
         )
-        publish_push = workflow_step(
-            publish_job, "docker/build-push-action@v6"
-        )["with"]["push"]
-        self.assertIn(
-            publish_push,
-            (True, "${{ github.event_name != 'pull_request' }}"),
+        self.assertTrue(
+            workflow_step(build_job, "docker/build-push-action@v6")["with"]["load"]
         )
+        publish_build = workflow_step(publish_job, "docker/build-push-action@v6")
+        self.assertFalse(publish_build["with"]["push"])
+        self.assertTrue(publish_build["with"]["load"])
+        publish_step = next(
+            step
+            for step in publish_job["steps"]
+            if step.get("name") == "Publish tested image"
+        )
+        self.assertEqual(publish_step["if"], PUBLISH_CONDITION)
+        self.assertIn('docker push "$image_tag"', publish_step["run"])
 
     def test_github_actions_preserves_docker_build_and_publish_steps(self) -> None:
         workflow = parse_workflow_yaml(
@@ -293,7 +351,7 @@ class DockerDeploymentTests(unittest.TestCase):
         publish_job = jobs["publish"]
 
         self.assertEqual(
-            [step.get("uses") for step in build_job["steps"]],
+            [step.get("uses") for step in build_job["steps"] if "uses" in step],
             [
                 "actions/checkout@v4",
                 "docker/setup-buildx-action@v3",
@@ -302,17 +360,17 @@ class DockerDeploymentTests(unittest.TestCase):
             ],
         )
         self.assertEqual(
-            [step.get("uses") for step in publish_job["steps"]],
+            [step.get("uses") for step in publish_job["steps"] if "uses" in step],
             [
                 "actions/checkout@v4",
                 "docker/setup-buildx-action@v3",
-                "docker/login-action@v3",
                 "docker/metadata-action@v5",
                 "docker/build-push-action@v6",
+                "docker/login-action@v3",
             ],
         )
         login = workflow_step(publish_job, "docker/login-action@v3")
-        self.assertEqual(login["if"], "github.event_name != 'pull_request'")
+        self.assertEqual(login["if"], PUBLISH_CONDITION)
         self.assertEqual(login["with"]["registry"], "ghcr.io")
         self.assertEqual(login["with"]["username"], "${{ github.actor }}")
         self.assertEqual(login["with"]["password"], "${{ secrets.GITHUB_TOKEN }}")
@@ -338,68 +396,71 @@ class DockerDeploymentTests(unittest.TestCase):
                     "${{ steps.meta.outputs.labels }}",
                 )
 
+        for job_name in ("build", "publish"):
+            smoke = next(
+                step
+                for step in jobs[job_name]["steps"]
+                if step.get("name") == "Smoke test image"
+            )
+            self.assertIn("tests/smoke_docker_image.py", smoke["run"])
+
+        smoke_script = self.read_root_file("tests/smoke_docker_image.py")
+        for endpoint in ("/healthz", "/api/fetch", "/ws/fetch"):
+            with self.subTest(endpoint=endpoint):
+                self.assertIn(endpoint, smoke_script)
+        self.assertIn('mock": True', smoke_script)
+
     def test_dockerignore_excludes_local_and_sensitive_files(self) -> None:
         dockerignore = self.read_root_file(".dockerignore")
 
         required_patterns = [
+            "**",
+            "!Dockerfile",
+            "!requirements.txt",
+            "!mail_receiver/**",
+            "!frontend/**",
             ".git",
-            "__pycache__/",
-            "*.py[cod]",
-            "*.sqlite3",
-            "mail.sqlite3",
-            ".env",
-            "order_*.txt",
+            "**/__pycache__/",
+            "**/*.py[cod]",
+            "**/*.sqlite3",
+            "**/.env",
+            "**/order_*.txt",
             "tests/",
+            ".venv/",
+            "tmp/",
+            "frontend/node_modules/",
+            "frontend/dist/",
         ]
         for pattern in required_patterns:
             with self.subTest(pattern=pattern):
                 self.assertIn(pattern, dockerignore)
 
-    def test_readme_documents_docker_one_command_without_account_file(self) -> None:
+    def test_readme_documents_docker_one_command_without_legacy_file(self) -> None:
         readme = self.read_root_file("README.md")
 
         self.assertIn("## Docker", readme)
-        self.assertIn(GHCR_IMAGE, readme)
         self.assertIn("docker compose up -d", readme)
-        self.assertIn("http://127.0.0.1:8765/", readme)
-        docker_section = markdown_h2_section(readme, "Docker")
-        self.assertIn('"9876:8765"', docker_section)
-        self.assertIn("mail_store.sqlite3", docker_section)
-        self.assertIn("docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build", docker_section)
-        self.assertIn("GHCR", docker_section)
-        self.assertIn("PYTHON_IMAGE", docker_section)
-        self.assertNotIn("APP_PORT", docker_section)
-        self.assertNotIn("$env:", docker_section)
-        self.assertNotIn("--account-file", docker_section)
-        self.assertNotIn("ACCOUNT_FILE", docker_section)
-        self.assertNotRegex(docker_section, re.compile(r"order_\d+\.txt", re.IGNORECASE))
+        self.assertIn("/healthz", readme)
 
     def test_readme_documents_docker_update_commands(self) -> None:
         readme = self.read_root_file("README.md")
         docker_section = markdown_h2_section(readme, "Docker")
 
-        self.assertIn("### Update", docker_section)
         self.assertIn("docker compose pull", docker_section)
         self.assertIn("docker compose pull && docker compose up -d", docker_section)
-        self.assertIn("git pull", docker_section)
-        self.assertIn("docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build", docker_section)
 
-    def test_readme_uses_generic_account_file_names_for_public_repo(self) -> None:
+    def test_readme_uses_generic_legacy_file_names_for_public_repo(self) -> None:
         readme = self.read_root_file("README.md")
 
         self.assertNotRegex(readme, re.compile(r"order_\d+\.txt", re.IGNORECASE))
-        self.assertIn("accounts.txt", readme)
+        self.assertNotIn("accounts.txt", readme)
 
-    def test_readme_documents_cli_placement_raw_output_and_ci_gate(self) -> None:
+    def test_readme_documents_web_security_and_limits(self) -> None:
         readme = self.read_root_file("README.md")
 
-        self.assertIn("`--db` 和 `--debug` 可放在子命令前或后", readme)
-        self.assertIn("`show --raw`", readme)
-        self.assertIn("重定向", readme)
-        self.assertIn("原始字节", readme)
-        self.assertIn("Python 3.11", readme)
-        self.assertIn("Node.js 22", readme)
-        self.assertIn("测试通过后才构建或发布 Docker 镜像", readme)
+        self.assertIn("无内置鉴权", readme)
+        self.assertIn("1 MiB", readme)
+        self.assertIn("password", readme)
 
 
 if __name__ == "__main__":

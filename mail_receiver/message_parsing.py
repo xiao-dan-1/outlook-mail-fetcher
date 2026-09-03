@@ -8,7 +8,7 @@ from email.parser import BytesParser
 from email.utils import getaddresses, parsedate_to_datetime
 from html.parser import HTMLParser
 import re
-from typing import Iterable, Protocol
+from typing import Iterable, Literal, Protocol
 
 
 @dataclass(frozen=True)
@@ -25,6 +25,81 @@ class EmailRecord:
     body_preview: str
     raw_message: bytes
     raw_message_complete: bool = True
+
+
+@dataclass(frozen=True)
+class VerificationCode:
+    code: str
+    source: str
+    confidence: Literal["high", "medium", "none"]
+    provider: str | None = None
+    provider_label: str | None = None
+
+
+def extract_verification_code(record: EmailRecord) -> VerificationCode:
+    text = "\n".join(
+        part for part in (record.subject, record.body_preview) if part
+    )
+    if not text:
+        return VerificationCode("", "未找到可读内容", "none")
+    identity = f"{record.sender}\n{record.recipients}"
+    if re.search(r"x\.ai|xai|grok", identity, re.I):
+        for keyword in re.finditer(
+            r"confirmation code|verification code|security code|验证码",
+            text,
+            re.I,
+        ):
+            window = text[max(0, keyword.start() - 64) : keyword.start() + 180]
+            match = re.search(
+                r"(?<![A-Z0-9])"
+                r"([A-Z0-9]{3}[-\s][A-Z0-9]{3})"
+                r"(?![A-Z0-9])",
+                window,
+                re.I,
+            )
+            if not match:
+                match = re.search(
+                    r"(?:confirmation code|verification code|security code|验证码)"
+                    r"[^A-Z0-9]{0,48}"
+                    r"([A-Z0-9][A-Z0-9\s-]{2,10}[A-Z0-9])",
+                    window,
+                    re.I,
+                )
+            if match and 4 <= len(
+                re.sub(r"[\s-]+", "", match.group(1))
+            ) <= 8:
+                normalized = re.sub(
+                    r"-+", "-", re.sub(r"\s+", "-", match.group(1))
+                )
+                return VerificationCode(
+                    normalized.upper(), "xAI 确认码", "high", "xai", "xAI"
+                )
+    keyword = re.search(
+        r"验证码|验证代码|校验码|动态码|verification|verify|code|otp|passcode|security code",
+        text,
+        re.I,
+    )
+    if keyword:
+        window = text[max(0, keyword.start() - 64) : keyword.start() + 180]
+        match = re.search(
+            r"(?<!\d)(\d(?:[\s-]?\d){3,7})(?!\d)", window
+        )
+        if match:
+            return VerificationCode(
+                re.sub(r"[\s-]+", "", match.group(1)),
+                "关键词附近",
+                "high",
+                "generic",
+                "通用",
+            )
+    match = re.search(r"(?<!\d)(\d{4,8})(?!\d)", text)
+    if match:
+        return VerificationCode(
+            match.group(1), "正文数字", "medium", "generic", "通用"
+        )
+    return VerificationCode(
+        "", "未识别验证码", "none"
+    )
 
 
 @dataclass(frozen=True)
@@ -259,9 +334,11 @@ def _parse_message_date(value: str | None) -> str | None:
 __all__ = [
     "DefaultMessageParser",
     "EmailRecord",
+    "VerificationCode",
     "MessageContext",
     "MessageParser",
     "email_record_from_message",
     "extract_body_text",
     "message_has_to_recipient",
+    "extract_verification_code",
 ]

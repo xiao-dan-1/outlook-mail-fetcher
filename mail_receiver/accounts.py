@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from pathlib import Path
 import re
 from typing import Iterable
 
@@ -18,7 +17,6 @@ class AccountFormatError(ValueError):
 @dataclass(frozen=True)
 class Account:
     email: str
-    password: str
     client_id: str
     refresh_token: str
     source_line: int
@@ -30,22 +28,6 @@ class Account:
             return self.email
         base_local_part = local_part.split("+", 1)[0]
         return f"{base_local_part}@{domain}"
-
-    @property
-    def masked_password(self) -> str:
-        return mask_secret(self.password)
-
-    @property
-    def masked_refresh_token(self) -> str:
-        return mask_secret(self.refresh_token, keep_start=8, keep_end=6)
-
-
-def mask_secret(value: str, keep_start: int = 2, keep_end: int = 2) -> str:
-    if not value:
-        return ""
-    if len(value) <= keep_start + keep_end:
-        return "*" * len(value)
-    return f"{value[:keep_start]}{'*' * 8}{value[-keep_end:]}"
 
 
 def normalize_account_email(value: str) -> str:
@@ -78,7 +60,6 @@ def parse_account_line(line: str, line_number: int) -> Account:
 
     return Account(
         email=email,
-        password=password,
         client_id=client_id,
         refresh_token=refresh_token,
         source_line=line_number,
@@ -112,9 +93,3 @@ def filter_accounts_by_email(
         for account in accounts
         if account.email.casefold() == normalized_email
     ]
-
-
-def load_accounts(path: str | Path) -> list[Account]:
-    account_path = Path(path)
-    with account_path.open("r", encoding="utf-8-sig") as handle:
-        return parse_accounts(handle)
